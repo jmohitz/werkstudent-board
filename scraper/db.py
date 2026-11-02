@@ -115,10 +115,41 @@ def save_jobs(df: pd.DataFrame) -> int:
             return max(cur.rowcount, 0)
 
 def load_seen() -> pd.DataFrame:
-    """job_url, title, company of every job already in the database."""
+    """job_url, title, company of every job already in the database, kept or rejected."""
     with psycopg.connect(DATABASE_URL) as conn:
-        rows = conn.execute("SELECT job_url, title, company FROM jobs").fetchall()
+        rows = conn.execute(
+            "SELECT job_url, title, company FROM jobs UNION SELECT job_url, title, company FROM rejected_jobs"
+        ).fetchall()
     return pd.DataFrame(rows, columns=["job_url", "title", "company"])
+
+
+def save_rejected(df: pd.DataFrame, reason: str):
+    """Remember jobs the pipeline threw away, so later runs skip them before the LLM."""
+    rows = [(r.job_url, _clean(r.title), _clean(r.company), reason) for r in df.itertuples()]
+    if not rows:
+        return
+    with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO rejected_jobs (job_url, title, company, reason) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT DO NOTHING", rows)
+
+
+def prune_rejected(days: int = 30):
+    """Rejections are forgotten after a while, so a changed rule or a repost gets a fresh look."""
+    cutoff = date.today() - timedelta(days=days)
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute("DELETE FROM rejected_jobs WHERE rejected_at < %s", (cutoff,))
+
+
+def save_term_stats(term: str, scraped: int, new: int, kept: int):
+    """Added up per day and term, so a retry or second run counts towards the same row."""
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(
+            """INSERT INTO term_stats (run_date, term, scraped, new, kept) VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (run_date, term) DO UPDATE SET scraped = term_stats.scraped + excluded.scraped,
+                   new = term_stats.new + excluded.new, kept = term_stats.kept + excluded.kept""",
+            (date.today(), term, scraped, new, kept),
+        )
 
 
 def delete_expired(days: int) -> int:

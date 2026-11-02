@@ -52,6 +52,11 @@ sleep_between_searches: 6  # default gap per site
 site_gap_s:
   jobspy: 10               # LinkedIn/Indeed/Glassdoor rate-limit the most
   google: 10
+  linkedin: 10
+# LinkedIn rate limit: a 429 pauses LinkedIn only, and the terms affected are retried at the end of the run
+linkedin_pause_s: 300
+linkedin_retry_wait_s: 1200
+linkedin_detail_gap_s: 1.5  # between job pages; pages of known jobs aren't requested at all
 
 # Startup career pages, read once per run from their applicant-tracking system's public feed.
 # Only student-looking titles (Werkstudent, intern, thesis...) in Germany/remote are kept.
@@ -239,6 +244,9 @@ reject_title_patterns:
   - '\b(ausbildung|auszubildende[rn]?|azubi|schulpraktikum|schülerpraktikum|schuelerpraktikum|duales? studium)\b'
   - '\b(senior|lead|leiter(in)?|head of|principal|staff engineer|architect|architekt(in)?|director)\b'
   - '\b(mid[- ]?level|medior|experienced|erfahrene[rn]?)\b'
+  # Regular-job titles with no sign of a student role. Added only after matching none of the 3,300+ jobs
+  # kept so far; broader words (bare "Engineer", "Developer") did match real roles, so they're left to the LLM.
+  - '^(?!.*(student|werkstudierende|hiwi|hilfskraft|\bintern\b|internship|praktik|praxis|thesis|abschlussarbeit|masterarbeit|bachelorarbeit|\bmaster|\bbachelor|trainee|absolvent|graduate|junior|einstieg|promotion|doktorand|phd|fellow|stipend|mentorship|residency|forsch|dual|wissenschaft)).*\b((software|data|devops|cloud|backend|frontend|full.?stack|platform|machine learning|ml|ai|ki)[ -]engineer|(software|web|backend|frontend|full.?stack|java)[ -]developer|\w+ingenieur|\w*entwickler(?=(in)?\s*\()|\w*manager|consultant|\w*berater|\w*administrator|\w*sachbearbeiter|\w*techniker|\w*spezialist|specialist)(in)?\s*(\(|$)'
 
 # Drop anything the LLM labels with these values
 drop_categories: ["full_time", "other"]   # only Werkstudent / internship / thesis

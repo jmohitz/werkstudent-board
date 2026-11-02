@@ -18,8 +18,8 @@ import yaml
 from dotenv import load_dotenv
 
 from classify import Classifier
-from scrape import TERM_INDEPENDENT, dedupe, iter_searches, scrape_term
-from db import delete_expired, load_seen, save_jobs
+from scrape import TERM_INDEPENDENT, dedupe, iter_searches, linkedin_guard, scrape_term
+from db import delete_expired, load_seen, prune_rejected, save_jobs, save_rejected, save_term_stats
 
 BASE = Path(__file__).parent
 COLUMNS = [
@@ -66,6 +66,10 @@ def main():
         logger.info(f"Expired {removed} jobs older than {cfg.get('expire_days', 20)} days")
     except Exception as e:
         logger.warning(f"Could not expire old jobs: {e}")
+    try:
+        prune_rejected()
+    except Exception as e:
+        logger.warning(f"Could not prune rejected jobs: {e}")
 
     today_path = out_dir / f"jobs_{date.today().isoformat()}.csv"
     for path in (all_path, today_path):
@@ -98,27 +102,38 @@ def main():
         searches = [(b, t, [s for s in o if s in wanted] if o else per_term) for b, t, o in searches]
         searches = [(b, t, o) for b, t, o in searches if o]
     logger.info(f"{len(searches)} search terms")
-    for bucket, term, only in searches:
+    def remember_rejected(rejected: pd.DataFrame, reason: str):
+        try:
+            save_rejected(rejected, reason)
+        except Exception as e:
+            logger.warning(f"Could not save rejected jobs: {e}")
+
+    def run_search(bucket: str, term: str, only: list[str] | None) -> int:
+        """Scrape, classify and save one term; returns how many jobs were kept."""
         logger.info(f"Searching: {bucket:16s} | term: {term}")
+        scraped, new, kept = 0, 0, 0
         try:
             df = scrape_term(cfg, bucket, term, only=only, skip_urls=seen_urls)
             if df.empty:
-                continue
+                return 0
+            scraped = len(df)
             df = df[~df["job_url"].isin(seen_urls)]
             df = df[~_key(df).isin(seen_keys)]
             df = dedupe(df)
+            new = len(df)
             if df.empty:
                 logger.info("nothing new for this term")
-                continue
+                return 0
 
             bad = df["title"].fillna("").map(lambda t: any(p.search(t) for p in reject))
             if bad.any():
                 logger.info(f"hard-rejected {int(bad.sum())} by title rules: {df.loc[bad, 'title'].head(5).tolist()}")
-                seen_urls |= set(df.loc[bad, "job_url"])  # don't reconsider them in later searches
-                seen_keys |= set(_key(df[bad]))
+                seen_urls.update(df.loc[bad, "job_url"])  # don't reconsider them in later searches
+                seen_keys.update(_key(df[bad]))
+                remember_rejected(df[bad], "title")
                 df = df[~bad].reset_index(drop=True)  # labels are concatenated by position
             if df.empty:
-                continue
+                return 0
 
             t0 = time.monotonic()
             labels = clf.classify_many(
@@ -127,8 +142,8 @@ def main():
             logger.info(f"classified {len(df)} jobs in {time.monotonic() - t0:.0f}s ({clf.stats})")
             df = pd.concat([df, pd.DataFrame(labels)], axis=1)
             df["date_found"] = date.today().isoformat()
-            seen_urls |= set(df["job_url"])
-            seen_keys |= set(_key(df))
+            seen_urls.update(df["job_url"])
+            seen_keys.update(_key(df))
 
             drop = {
                 "category": df["category"].isin(cfg.get("drop_categories", [])),
@@ -141,6 +156,8 @@ def main():
                 why = ", ".join(f"{k} {int(v.sum())}" for k, v in drop.items() if v.any())
                 logger.info(f"dropped {int(dropped.sum())} ({why}; categories: "
                             f"{df.loc[dropped, 'category'].value_counts().to_dict()})")
+                # a keyword-fallback guess isn't reliable enough to rule a job out for weeks
+                remember_rejected(df[dropped & (df["classified_by"] != "keyword")], "classified")
             df = df[~dropped].reindex(columns=COLUMNS)
             # Saved immediately: a crash or rate limit later never loses finished searches
             for path in (today_path, all_path):
@@ -149,10 +166,34 @@ def main():
                 save_jobs(df)
             except Exception as e:
                 logger.error(f"DB save failed for '{term}' (CSV still written): {e}")
-            total += len(df)
-            logger.info(f"saved {len(df)} jobs from '{term}' (run total {total})")
+            kept = len(df)
+            logger.info(f"saved {kept} jobs from '{term}' (run total {total + kept})")
         except Exception as e:
             logger.error(f"Search '{term}' failed, continuing: {e}")
+        finally:
+            try:
+                save_term_stats(term, scraped, new, kept)
+            except Exception as e:
+                logger.warning(f"Could not save term stats: {e}")
+        return kept
+
+    for bucket, term, only in searches:
+        total += run_search(bucket, term, only)
+
+    # Terms LinkedIn blocked get one more try after a cooldown. Another 429 ends it: the next run
+    # searches every term again anyway.
+    retry = list(linkedin_guard.retry)
+    if retry:
+        wait = cfg.get("linkedin_retry_wait_s", 1200)
+        logger.info(f"LinkedIn blocked {len(retry)} terms; retrying them in {wait}s")
+        time.sleep(wait)
+        linkedin_guard.paused_until = 0.0
+        trips = linkedin_guard.trips
+        for i, term in enumerate(retry):
+            total += run_search("linkedin_retry", term, ["linkedin"])
+            if linkedin_guard.trips > trips:
+                logger.warning(f"LinkedIn still rate-limited; {len(retry) - i - 1} retries left for the next run")
+                break
 
     logger.info(f"Pipeline finished: {total} new jobs -> {today_path}")
 

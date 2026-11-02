@@ -14,6 +14,7 @@ from urllib.parse import quote_plus
 import pandas as pd
 import requests
 from jobspy import scrape_jobs
+from jobspy.linkedin import LinkedIn
 
 logger = logging.getLogger("scrape")
 
@@ -59,8 +60,89 @@ def iter_searches(cfg: dict):
         yield "startups", "Arbeitnow newest jobs", ["arbeitnow"]
 
 
-def _jobspy(cfg: dict, term: str, sites: list[str], **extra) -> pd.DataFrame:
-    return scrape_jobs(
+class _LinkedInGuard(logging.Handler):
+    """Waits out LinkedIn's rate limit instead of hitting it again. JobSpy only logs a 429, so this
+    listens to its logger. A blocked search, or 3 blocked job pages in a row, pauses LinkedIn for a
+    while; the terms affected are searched again at the end of the run (see main.py)."""
+
+    def __init__(self):
+        super().__init__()
+        self.pause_s = 300
+        self.detail_gap_s = 1.5
+        self.known = frozenset()  # job URLs not worth a request
+        self.term = None
+        self.paused_until = 0.0
+        self.trips = 0
+        self.strikes = 0
+        self.failed = set()       # job pages that answered 429 (or were skipped during a pause)
+        self.retry = {}           # terms to search again, in order
+
+    @property
+    def paused(self) -> bool:
+        return time.monotonic() < self.paused_until
+
+    def emit(self, record):
+        m = re.search(r"status code 429(?: for job (\d+))?$", record.getMessage())
+        if not m:
+            return
+        self.retry[self.term] = True
+        if m[1]:
+            self.failed.add(_linkedin_url(m[1]))
+            self.strikes += 1
+        if not m[1] or self.strikes >= 3:
+            self.trip()
+
+    def trip(self):
+        self.strikes = 0
+        if not self.paused:
+            self.trips += 1
+            self.paused_until = time.monotonic() + self.pause_s
+            logger.warning(f"LinkedIn rate limit: pausing it for {self.pause_s}s")
+
+
+def _linkedin_url(job_id: str) -> str:
+    return f"https://www.linkedin.com/jobs/view/{job_id}"
+
+
+linkedin_guard = _LinkedInGuard()
+logging.getLogger("JobSpy:LinkedIn").addHandler(linkedin_guard)
+_fetch_details = LinkedIn._fetch_details
+
+
+def _guarded_details(self, job_id: str) -> dict:
+    """JobSpy requests every result's page, even for jobs we already know. Skip those, keep a gap
+    between the others, and send nothing during a pause."""
+    guard = linkedin_guard
+    url = _linkedin_url(job_id)
+    if url in guard.known:
+        return {}
+    if guard.paused:
+        guard.failed.add(url)
+        guard.retry[guard.term] = True
+        return {}
+    time.sleep(guard.detail_gap_s)
+    details = _fetch_details(self, job_id)
+    if url not in guard.failed:
+        guard.strikes = 0
+    return details
+
+
+LinkedIn._fetch_details = _guarded_details
+
+
+def _jobspy(cfg: dict, term: str, sites: list[str], skip_urls: set = frozenset(), **extra) -> pd.DataFrame:
+    guard = linkedin_guard
+    if "linkedin" in sites:
+        guard.pause_s = cfg.get("linkedin_pause_s", guard.pause_s)
+        guard.detail_gap_s = cfg.get("linkedin_detail_gap_s", guard.detail_gap_s)
+        guard.known, guard.term = skip_urls, term
+        guard.failed.clear()
+        if guard.paused:
+            guard.retry[term] = True
+            sites = [s for s in sites if s != "linkedin"]
+            if not sites:
+                return pd.DataFrame()
+    df = scrape_jobs(
         site_name=sites,
         search_term=term,
         location=cfg["location"],
@@ -70,6 +152,10 @@ def _jobspy(cfg: dict, term: str, sites: list[str], **extra) -> pd.DataFrame:
         linkedin_fetch_description=cfg.get("linkedin_fetch_description", False),
         **extra,
     )
+    # jobs whose page was blocked have no description to classify: leave them for the retry
+    if "linkedin" in sites and guard.failed and not df.empty:
+        df = df[~df["job_url"].isin(guard.failed)].reset_index(drop=True)
+    return df
 
 
 def _arbeitsagentur(cfg: dict, term: str, skip_urls: set = frozenset()) -> pd.DataFrame:
@@ -393,7 +479,7 @@ def scrape_term(cfg: dict, bucket: str, term: str, only: list[str] | None = None
     frames = []
     sources = {}
     if cfg.get("sites"):
-        sources["jobspy"] = lambda: _jobspy(cfg, term, cfg["sites"])
+        sources["jobspy"] = lambda: _jobspy(cfg, term, cfg["sites"], skip_urls)
     if cfg.get("google", True):
         sources["google"] = lambda: _jobspy(
             cfg, term, ["google"], google_search_term=f"{term} jobs in {cfg['location']} since yesterday")
@@ -412,6 +498,8 @@ def scrape_term(cfg: dict, bucket: str, term: str, only: list[str] | None = None
             logger.warning(f"unknown extra site '{board}'")
     if only:
         sources = {k: v for k, v in sources.items() if k in only}
+        if "linkedin" in only:  # the end-of-run retry
+            sources["linkedin"] = lambda: _jobspy(cfg, term, ["linkedin"], skip_urls)
         # term-independent sources: run once per scrape, only when asked for explicitly
         if "company_boards" in only and cfg.get("company_boards"):
             sources["company_boards"] = lambda: _company_boards(cfg, skip_urls)

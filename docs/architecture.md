@@ -13,7 +13,7 @@ Three parts share one Postgres database:
 `scraper/main.py` runs these steps:
 
 1. **Expire** jobs posted more than `expire_days` (7) ago, except jobs you track in the application tracker.
-2. **Load known jobs** (URLs and title+company) from the database and CSV backups, so nothing is
+2. **Load known jobs** (URLs and title+company) from the database, including `rejected_jobs`, and CSV backups, so nothing is
    classified twice.
 3. **For each search** (`config.yaml` `searches`, then Arbeitsagentur-only searches, then the startup
    sources):
@@ -24,7 +24,10 @@ Three parts share one Postgres database:
    4. **classify** the rest in parallel (see below)
    5. drop `full_time` / `other` categories, `mid` / `senior` seniority and non-technical (`other`) fields
    6. **save** right away to Postgres and to `output/*.csv`, so a crash or network outage never loses
-      finished searches
+      finished searches; rejected jobs go to `rejected_jobs`, and counts per term to `term_stats`
+4. **Retry LinkedIn**: terms it blocked with a 429 are searched once more after a cooldown
+   (`linkedin_retry_wait_s`). During the run a 429 pauses only LinkedIn (`linkedin_pause_s`), job pages
+   of known jobs aren't requested, and jobs whose page was blocked wait for the retry or the next run.
 
 ### Sources
 
@@ -71,6 +74,8 @@ string), and a clear title ("Werkstudent ...") overrides a model that says full-
 | `applications` | your tracker status per job; tracked jobs never expire |
 | `resume` | the uploaded CV (single row): text, extracted profile, embedding |
 | `job_embeddings` | one vector per job for matching |
+| `rejected_jobs` | jobs thrown away by title rules or classification, skipped by later runs; forgotten after 30 days |
+| `term_stats` | per day and search term: results, new jobs, jobs kept; shows which terms earn their time |
 | `job_ai` | cached cover letters and resume tips per job, language and resume version |
 
 `relevance` and `reason` in `jobs` are legacy (from profile-based scoring) and empty for new rows.

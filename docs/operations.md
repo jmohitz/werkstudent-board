@@ -68,6 +68,7 @@ An existing database is upgraded by applying the migrations in order:
 docker exec -i board-db psql -U board -d board < db/migrations/001_dedupe_jobs.sql
 docker exec -i board-db psql -U board -d board < db/migrations/002_classification_and_tracker.sql
 docker exec -i board-db psql -U board -d board < db/migrations/003_resume_matching_ai.sql
+docker exec -i board-db psql -U board -d board < db/migrations/004_rejected_jobs_term_stats.sql
 ```
 
 ## Quotas (Gemini free tier)
