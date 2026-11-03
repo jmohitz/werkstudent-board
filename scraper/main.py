@@ -28,6 +28,8 @@ COLUMNS = [
     "stack", "hours_per_week", "summary", "search_term", "classified_by", "description",
 ]
 load_dotenv(BASE.parent / ".env")  # GEMINI_API_KEY
+# "Pflichtpraktikum oder freiwilliges Praktikum" is open to both, so it stays
+MANDATORY_TITLE = r"(?i)^(?!.*(?:freiwillig|voluntary)).*(?:pflicht-?praktikum|(?:mandatory|compulsory) internship)"
 
 
 def main():
@@ -151,9 +153,10 @@ def main():
                 # non-tech roles; keyword-fallback rows have no real field, so don't judge them by it
                 "field": df["field"].isin(cfg.get("drop_fields", [])) & (df["classified_by"] != "keyword"),
                 # only internships a degree requires; voluntary or unclear ones stay
-                "mandatory": (df["category"] == "internship") & (df["internship_type"] == "mandatory_only"),
+                "mandatory": (df["category"] == "internship") & (
+                    (df["internship_type"] == "mandatory_only") | df["title"].str.contains(MANDATORY_TITLE, na=False)),
             }
-            dropped = drop["category"] | drop["seniority"] | drop["field"]
+            dropped = drop["category"] | drop["seniority"] | drop["field"] | drop["mandatory"]
             if dropped.any():
                 why = ", ".join(f"{k} {int(v.sum())}" for k, v in drop.items() if v.any())
                 logger.info(f"dropped {int(dropped.sum())} ({why}; categories: "

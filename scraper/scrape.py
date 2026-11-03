@@ -393,6 +393,13 @@ def _stepstone(cfg: dict, term: str, skip_urls: set = frozenset()) -> pd.DataFra
     return pd.DataFrame(rows)
 
 
+def _iso_date(value) -> str | None:
+    """datePosted as YYYY-MM-DD. Jobware sends 'Thu Oct 22 04:50:23 CEST 2026', which needs its zone name removed."""
+    value = re.sub(r"\b[A-Z]{3,4}\b(?= \d{4}$)", "", str(value or "")).strip()
+    parsed = pd.to_datetime(value, errors="coerce", utc=True, format="mixed") if value else pd.NaT
+    return None if pd.isna(parsed) else parsed.date().isoformat()
+
+
 def _jobposting(page: str) -> dict | None:
     for m in re.findall(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', page, re.S):
         try:
@@ -471,7 +478,7 @@ def _html_board(cfg: dict, name: str, term: str, skip_urls: set = frozenset()) -
             "title": _text(jp.get("title")), "company": org.get("name") if isinstance(org, dict) else None,
             "location": (addr.get("addressLocality") if isinstance(addr, dict) else None)
             or (link.split("/job/")[1].split("-")[0] if name == "fraunhofer" and "/job/" in link else None),
-            "site": name, "date_posted": (jp.get("datePosted") or "")[:10] or None,
+            "site": name, "date_posted": _iso_date(jp.get("datePosted")),
             "job_url": url, "job_url_direct": None, "description": _text(jp.get("description")),
         })
     return pd.DataFrame(rows)

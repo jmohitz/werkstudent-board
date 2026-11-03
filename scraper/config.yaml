@@ -22,7 +22,7 @@ wearedevelopers_max_pages: 2
 jooble_max_requests: 20   # the free Jooble key has 500 requests in total; this many per run (first terms)
 html_board_max_jobs: 35    # new postings fetched per term per HTML board (known ones are skipped first)
 stepstone_max_pages: 3     # StepStone reads the next page only while a page is full and mostly new
-google: true              # Google Jobs via JobSpy (flaky; failures are skipped)
+google: false             # Google Jobs via JobSpy: returned "no job data" for every term (Nov 2026)
 arbeitsagentur:            # Bundesagentur fuer Arbeit Jobsuche API
   enabled: true
   location: "Deutschland"
@@ -103,6 +103,10 @@ company_boards:
   - {company: "Bosch", ats: smartrecruiters, slug: BoschGroup}
   - {company: "Continental", ats: smartrecruiters, slug: Continental}
   - {company: "Sixt", ats: smartrecruiters, slug: Sixt}
+  - {company: "TNG Technology Consulting", ats: personio, slug: tngtech}  # [5]
+  - {company: "QAware", ats: personio, slug: qaware}                 # [2]
+  - {company: "akquinet", ats: personio, slug: akquinet}             # [1]
+  - {company: "ottonova", ats: personio, slug: ottonova}             # [1]
 berlinstartupjobs: true    # official RSS feed (engineering); mostly full-time roles
 
 # Each bucket is a hint only; the LLM decides the final category.
