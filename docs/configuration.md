@@ -58,7 +58,7 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `drop_categories` | `full_time`, `other` |
 | `drop_seniority` | `mid`, `senior` |
 | `drop_fields` | `other` (non-technical) |
-| mandatory internships | always dropped: by title rule, or when the LLM labels `internship_type` as `mandatory_only`; voluntary and unclear ones stay |
+| mandatory internships | dropped when the LLM labels `internship_type` as `mandatory_only` from the posting; voluntary and unclear ones stay |
 | `expire_days` | delete jobs posted more than this many days ago (7) at the start of each run; tracked jobs are kept. Career-page jobs count from the day found, so an open role drops off and is found again |
 
 ### LLM
