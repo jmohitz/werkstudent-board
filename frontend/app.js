@@ -106,7 +106,7 @@ function jobRow(j) {
     <li class="job" data-id="${j.id}">
       <div class="row">
         <span><a class="title" href="#job-${j.id}" data-open="${j.id}">${esc(j.title)}</a>
-          <a class="ext" href="${esc(j.job_url)}" target="_blank" rel="noopener noreferrer" title="Open the posting">↗</a></span>
+          <a class="ext" data-click="${j.id}" href="${esc(j.job_url)}" target="_blank" rel="noopener noreferrer" title="Open the posting">↗</a></span>
         <span>${matchBadge(j.match)} <span class="dim">${ago(j.posted)}</span></span>
       </div>
       <div class="row">
@@ -299,7 +299,7 @@ function renderJob(j) {
     <div class="d-meta">${tags(j)} <span class="company">${esc(j.company || "—")}</span>
       <span class="dim">· ${esc(j.city || j.location || "")}${j.hours_per_week ? ` · ${j.hours_per_week}h/wk` : ""} · ${esc(j.site || "")} · ${ago(j.posted)}</span></div>
     <div class="d-actions">
-      <a class="btn primary" href="${esc(j.job_url_direct || j.job_url)}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>
+      <a class="btn primary" data-click="${j.id}" href="${esc(j.job_url_direct || j.job_url)}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>
       ${statusSelect(j)} ${matchBadge(j.match)}
     </div>
     ${j.summary ? `<p class="d-summary">${esc(j.summary)}</p>` : ""}
@@ -393,7 +393,91 @@ $("drawer-close").addEventListener("click", closeDrawer);
 $("backdrop").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("drawer").hidden) closeDrawer(); });
 
+// ---------- chat about the latest jobs ----------
+
+const chat = { messages: [], busy: false };
+
+// Only ids the server confirms become links; the text is escaped first, so model output can't add markup
+function renderAnswer(text, jobs) {
+  return esc(text)
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/\[#(\d+)\]/g, (raw, id) => {
+      const j = jobs[id];
+      return j ? `<a href="#job-${id}" data-open="${id}">${esc(j.title)}</a> <span class="company">${esc(j.company || "")}</span>` : raw;
+    });
+}
+
+function addChatMessage(cls, html) {
+  const el = document.createElement("div");
+  el.className = `chat-msg ${cls}`;
+  el.innerHTML = html;
+  $("chat-log").append(el);
+  $("chat-log").scrollTop = $("chat-log").scrollHeight;
+  return el;
+}
+
+async function openChat() {
+  $("chat").hidden = false;
+  document.body.classList.add("chat-open");
+  $("chat-input").focus();
+  try {
+    const c = await api("/api/chat/context");
+    $("chat-context").textContent = `~/ask · ${c.jobs} jobs · ${c.opened} opened${c.resume ? "" : " · no resume"}`;
+  } catch { /* the header is only informational */ }
+}
+
+$("chat-open").addEventListener("click", openChat);
+$("chat-close").addEventListener("click", () => {
+  $("chat").hidden = true;
+  document.body.classList.remove("chat-open");
+});
+$("chat-log").addEventListener("click", (e) => {
+  const open = e.target.closest("[data-open]");
+  if (open) { e.preventDefault(); openJob(open.dataset.open); }
+});
+$("chat-input").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("chat-form").requestSubmit(); }
+});
+$("chat-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const content = $("chat-input").value.trim();
+  if (!content || chat.busy) return;
+  chat.busy = true;
+  $("chat-send").disabled = true;
+  $("chat-input").value = "";
+  addChatMessage("user", esc(content));
+  const pending = addChatMessage("dim small", "Reading the jobs… (up to a minute)");
+  try {
+    const messages = [...chat.messages, { role: "user", content }];
+    const a = await api("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: messages.slice(-30) }),
+    });
+    chat.messages = [...messages, { role: "assistant", content: a.text }];
+    pending.remove();
+    addChatMessage("bot", `${renderAnswer(a.text, a.jobs)}<div class="dim small">by ${esc(a.model)} · ${a.job_count} jobs · ${a.opened} opened left out</div>`);
+  } catch (err) {
+    pending.remove();
+    addChatMessage("error-text small", esc(err.message));
+    $("chat-input").value = content;  // nothing was added to the conversation, so it can be resent
+  } finally {
+    chat.busy = false;
+    $("chat-send").disabled = false;
+    $("chat-log").scrollTop = $("chat-log").scrollHeight;
+  }
+});
+
 // ---------- events ----------
+
+// Remember which postings were opened (left and middle click); the chat leaves those out.
+// sendBeacon survives the switch to the new tab.
+function recordClick(e) {
+  const link = e.target.closest("a[data-click]");
+  if (link && !state.demo) navigator.sendBeacon(`/api/jobs/${link.dataset.click}/click`);
+}
+document.addEventListener("click", recordClick);
+document.addEventListener("auxclick", recordClick);
 
 $("jobs").addEventListener("click", (e) => {
   const open = e.target.closest("[data-open]");

@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import ai
 import llm
@@ -23,6 +23,7 @@ from db import query
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 FRONTEND = Path(__file__).parent.parent / "frontend"
 MAX_UPLOAD = 5 * 1024 * 1024
+CHAT_MAX_JOBS = 500  # keeps the prompt within reason on an unusually big day
 # Read-only public demo: browsing and filters only; no CV upload, AI calls or tracker writes
 DEMO_MODE = os.environ.get("DEMO_MODE", "").lower() in ("1", "true", "yes")
 
@@ -37,7 +38,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Werkstudent Board", lifespan=lifespan)
 
 
-DEMO_BLOCKED = ("/api/resume", "/api/applications", "/cover-letter", "/tips")
+DEMO_BLOCKED = ("/api/resume", "/api/applications", "/cover-letter", "/tips", "/api/chat", "/click")
 
 
 @app.middleware("http")
@@ -173,6 +174,13 @@ def job_detail(job_id: int):
     return job
 
 
+@app.post("/api/jobs/{job_id}/click", status_code=204)
+def record_click(job_id: int):
+    """The posting's link was opened on the board."""
+    query("""INSERT INTO job_clicks (job_id) SELECT id FROM jobs WHERE id = %s
+             ON CONFLICT (job_id) DO UPDATE SET clicks = job_clicks.clicks + 1, last_clicked_at = now()""", (job_id,))
+
+
 @app.get("/api/insights")
 def insights():
     """Read-only views of the dbt marts (analytics/). 404 until `dbt build` has run once."""
@@ -302,6 +310,49 @@ def resume_tips(job_id: int, refresh: bool = False):
         return ai.tips(job, resume, refresh)
     except llm.LLMUnavailable as e:
         raise HTTPException(503, str(e))
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=8000)
+
+
+class ChatIn(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=30)
+
+
+def _chat_data() -> tuple[date | None, list[dict], list[dict]]:
+    """Not-yet-opened jobs (all from the latest scrape day, then older ones by best match) and the opened ones."""
+    day = query("SELECT max(date_found) AS day FROM jobs")[0]["day"]
+    opened = query("SELECT j.title, j.company FROM job_clicks c JOIN jobs j ON j.id = c.job_id "
+                   "ORDER BY c.last_clicked_at DESC")
+    jobs = query(f"SELECT {LIST_COLUMNS}, j.date_found {JOINS} "
+                 "WHERE NOT EXISTS (SELECT 1 FROM job_clicks c WHERE c.job_id = j.id)")
+    resume = matching.get_resume()
+    scores = matching.match_scores(resume["embedding"], [j["id"] for j in jobs]) if resume else {}
+    for j in jobs:
+        j["match"] = scores.get(j["id"])
+    jobs.sort(key=lambda j: (j["date_found"] != day, -(j["match"] if j["match"] is not None else -1)))
+    return day, jobs[:CHAT_MAX_JOBS], opened
+
+
+@app.get("/api/chat/context")
+def chat_context():
+    day, jobs, opened = _chat_data()
+    return {"date": day, "jobs": len(jobs), "opened": len(opened), "resume": matching.get_resume() is not None}
+
+
+@app.post("/api/chat")
+def chat(body: ChatIn):
+    """Ask which jobs to apply to. The page sends the whole conversation each time."""
+    if body.messages[-1].role != "user":
+        raise HTTPException(422, "The last message must be from the user")
+    day, jobs, opened = _chat_data()
+    try:
+        answer = ai.chat([m.model_dump() for m in body.messages], jobs, opened, matching.get_resume())
+    except llm.LLMUnavailable as e:
+        raise HTTPException(503, str(e))
+    return {**answer, "date": day, "job_count": len(jobs), "opened": len(opened)}
 
 
 # Mounted last so /api/* routes take precedence

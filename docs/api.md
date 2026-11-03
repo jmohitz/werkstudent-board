@@ -50,6 +50,15 @@ Rows from the dbt marts: `daily` (last 30 days), `skills` (top 25), `companies` 
 - `POST /api/resume`: multipart upload (`file`): PDF, `.txt` or `.md`, max 5 MB. Replaces the old one.
 - `DELETE /api/resume`: removes it and all cached cover letters and tips.
 
+## Chat
+
+- `GET /api/chat/context`: `{"date", "jobs", "opened", "resume"}`: the latest scrape day and how many jobs the chat reads and leaves out.
+- `POST /api/jobs/{id}/click`: records that the posting's link was opened on the board (`204`).
+- `POST /api/chat` with `{"messages": [{"role": "user|assistant", "content": "..."}]}`: answers from the CV and the
+  jobs not opened yet: all from the latest scrape day, then older ones by best match, at most 500. Opened ones are
+  only listed by title and company. Returns `{"text", "model", "jobs", "date", "job_count", "opened"}`; `jobs` holds the title and company of each job cited as `[#id]`. Nothing is stored. `503` when every
+  Gemini model is busy or over quota.
+
 ## AI help (needs an uploaded CV)
 
 - `POST /api/jobs/{id}/tips?refresh=false`: fit level, summary, strengths, gaps, CV edits, keywords,
