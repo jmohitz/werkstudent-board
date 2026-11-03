@@ -22,7 +22,7 @@ Three parts share one Postgres database:
    2. drop known jobs and in-run duplicates
    3. drop titles matching `reject_title_patterns` (Senior, Lead, Ausbildung, ...) without an LLM call
    4. **classify** the rest in parallel (see below)
-   5. drop `full_time` / `other` categories, `mid` / `senior` seniority and non-technical (`other`) fields
+   5. drop `full_time` / `other` categories, `mid` / `senior` seniority, non-technical (`other`) fields and mandatory-only internships
    6. **save** right away to Postgres and to `output/*.csv`, so a crash or network outage never loses
       finished searches; rejected jobs go to `rejected_jobs`, and counts per term to `term_stats`
 4. **Retry LinkedIn**: terms it blocked with a 429 are searched once more after a cooldown
@@ -42,7 +42,7 @@ Three parts share one Postgres database:
 | Xing, Jobware, Fraunhofer | search page + each posting's schema.org `JobPosting` data (JSON-LD or microdata) | best-effort HTML; up to 35 new postings per term, known ones skipped before fetching |
 | Company career pages | public ATS feeds: Greenhouse, Ashby, Lever, Personio, SmartRecruiters | 29 companies; only student titles in Germany/remote are kept |
 | Berlin Startup Jobs | official RSS feed (engineering) | mostly full-time, filtered out later |
-| Adzuna | official REST API (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) | read once per run for `adzuna_searches`; skipped without a key |
+| Adzuna | official REST API (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) | built but not in `extra_sites`: the free key has only 25 calls in total |
 | GermanTechJobs | public XML job feed | once per run, student titles only; its dates are unreliable, so the date found is used |
 | WeAreDevelopers | documented Markdown job search | once per run; job pages returned a Cloudflare block, so listing fields only |
 | Max Planck Society | official RSS feed | newest ~30 positions, student titles only |

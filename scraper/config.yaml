@@ -13,8 +13,9 @@ linkedin_fetch_description: true   # slower, but gives the LLM much better input
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
 extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
-              "adzuna", "germantechjobs", "wearedevelopers", "maxplanck"]
-# Read once per run; adzuna needs ADZUNA_APP_ID and ADZUNA_APP_KEY, and is skipped without them
+              "germantechjobs", "wearedevelopers", "maxplanck"]
+# Read once per run. adzuna (not in extra_sites yet): needs ADZUNA_APP_ID and ADZUNA_APP_KEY; the free key has only
+# 25 calls in total and this list uses one call per term, so add it after upgrading the plan
 adzuna_searches: ["Werkstudent Informatik", "Werkstudent Software", "Werkstudent Data", "Praktikum Informatik", "Masterarbeit Informatik", "Abschlussarbeit Informatik"]
 wearedevelopers_searches: ["werkstudent", "working student", "praktikum", "internship", "masterarbeit", "thesis"]
 wearedevelopers_max_pages: 2
@@ -173,7 +174,6 @@ searches:
     - "Praktikum Data Science"
     - "Praktikum Machine Learning"
     - "Internship Data Engineer"
-    - "Pflichtpraktikum Informatik"
     - "Praktikum Software Engineer"
     - "Internship Software Engineer"
     - "Praktikum AI Engineer"
@@ -182,8 +182,6 @@ searches:
     # --- software ---
     - "Praktikum Informatik"
     - "Praktikum Softwareentwicklung"
-    - "Pflichtpraktikum Softwareentwicklung"
-    - "Praxissemester Informatik"
     - "Praktikum Frontend"
     - "Praktikum Full Stack"
     - "Praktikum Webentwicklung"
@@ -253,6 +251,8 @@ reject_title_patterns:
   - '\b(ausbildung|auszubildende[rn]?|azubi|schulpraktikum|schülerpraktikum|schuelerpraktikum|duales? studium)\b'
   - '\b(senior|lead|leiter(in)?|head of|principal|staff engineer|architect|architekt(in)?|director)\b'
   - '\b(mid[- ]?level|medior|experienced|erfahrene[rn]?)\b'
+  # Internships only for students whose degree requires them, unless the title also offers another way in
+  - '^(?!.*(freiwillig|voluntary|werkstudent|working student|thesis|abschlussarbeit|masterarbeit|bachelorarbeit)).*(pflicht-?\s?prakti|praxissemester|(mandatory|compulsory|curricular)\s+internship)'
   # Regular-job titles with no sign of a student role. Added only after matching none of the 3,300+ jobs
   # kept so far; broader words (bare "Engineer", "Developer") did match real roles, so they're left to the LLM.
   - '^(?!.*(student|werkstudierende|hiwi|hilfskraft|\bintern\b|internship|praktik|praxis|thesis|abschlussarbeit|masterarbeit|bachelorarbeit|\bmaster|\bbachelor|trainee|absolvent|graduate|junior|einstieg|promotion|doktorand|phd|fellow|stipend|mentorship|residency|forsch|dual|wissenschaft)).*\b((software|data|devops|cloud|backend|frontend|full.?stack|platform|machine learning|ml|ai|ki)[ -]engineer|(software|web|backend|frontend|full.?stack|java)[ -]developer|\w+ingenieur|\w*entwickler(?=(in)?\s*\()|\w*manager|consultant|\w*berater|\w*administrator|\w*sachbearbeiter|\w*techniker|\w*spezialist|specialist)(in)?\s*(\(|$)'

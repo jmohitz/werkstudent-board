@@ -150,6 +150,8 @@ def main():
                 "seniority": df["seniority"].isin(cfg.get("drop_seniority", [])),
                 # non-tech roles; keyword-fallback rows have no real field, so don't judge them by it
                 "field": df["field"].isin(cfg.get("drop_fields", [])) & (df["classified_by"] != "keyword"),
+                # only internships a degree requires; voluntary or unclear ones stay
+                "mandatory": (df["category"] == "internship") & (df["internship_type"] == "mandatory_only"),
             }
             dropped = drop["category"] | drop["seniority"] | drop["field"]
             if dropped.any():

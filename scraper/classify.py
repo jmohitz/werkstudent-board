@@ -40,6 +40,7 @@ class JobLabel(BaseModel):
     city: str | None = Field(None, description="Main German city of the job, null if unknown or remote-only")
     hours_per_week: int | None = Field(None, description="Weekly hours if stated, else null")
     stack: list[str] = Field(default_factory=list, description="Up to 8 key technologies, e.g. Python, AWS, React")
+    internship_type: Literal["mandatory_only", "voluntary_or_either", "unclear", "not_internship"] = "unclear"
     summary: str = Field(description="One English sentence, max 25 words, what the person will actually do")
 
 
@@ -56,6 +57,10 @@ field: the main technical area. Use "other" for non-technical roles (sales, HR, 
 german_required: "yes" if fluent or good German is required or the posting is written only in German without
   mentioning English; "no" if English is enough; otherwise "unclear".
 work_mode: remote, hybrid or onsite as stated; "unclear" if not stated.
+internship_type: for internships only. "mandatory_only" if the posting is only open to students whose degree requires
+  the internship (Pflichtpraktikum, Praxissemester, mandatory/curricular internship); "voluntary_or_either" if voluntary
+  internships are accepted; "unclear" if not stated. A remark about pay or paperwork in case it is mandatory does not make
+  it mandatory_only. Use "not_internship" for every other category.
 Use only information from the posting; do not guess hours or city."""
 
 # Cheap keyword rules: a hint for the LLM and the last-resort fallback.
@@ -238,7 +243,7 @@ class Classifier:
             return {
                 "category": hint or "other", "seniority": "entry" if hint else None, "field": "other",
                 "german_required": "unclear", "work_mode": "unclear", "city": None,
-                "hours_per_week": None, "stack": [], "summary": None, "classified_by": "keyword",
+                "hours_per_week": None, "stack": [], "internship_type": "unclear", "summary": None, "classified_by": "keyword",
             }
 
         out = label.model_dump()
