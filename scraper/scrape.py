@@ -19,7 +19,8 @@ from jobspy.linkedin import LinkedIn
 logger = logging.getLogger("scrape")
 
 # Sources fed once per run instead of once per term (their results don't depend on the term)
-TERM_INDEPENDENT = {"company_boards", "berlinstartupjobs", "arbeitnow"}
+TERM_INDEPENDENT = {"company_boards", "berlinstartupjobs", "arbeitnow", "adzuna", "germantechjobs",
+                    "maxplanck", "wearedevelopers"}
 
 _last_call: dict[str, float] = {}
 _pace_lock = threading.Lock()
@@ -58,6 +59,10 @@ def iter_searches(cfg: dict):
         yield "startups", "Berlin Startup Jobs feed", ["berlinstartupjobs"]
     if "arbeitnow" in cfg.get("extra_sites", []):
         yield "startups", "Arbeitnow newest jobs", ["arbeitnow"]
+    for name, label in (("adzuna", "Adzuna"), ("germantechjobs", "GermanTechJobs feed"),
+                        ("wearedevelopers", "WeAreDevelopers"), ("maxplanck", "Max Planck feed")):
+        if name in cfg.get("extra_sites", []):
+            yield "boards", label, [name]
 
 
 class _LinkedInGuard(logging.Handler):
@@ -231,6 +236,101 @@ def _arbeitnow(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
 
 
 _jooble_calls = 0
+
+
+def _adzuna(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """Official Adzuna API (free key: https://developer.adzuna.com), ADZUNA_APP_ID and ADZUNA_APP_KEY
+    in .env. Descriptions are short snippets. Read once per run for `adzuna_searches`."""
+    app_id, key = os.environ.get("ADZUNA_APP_ID"), os.environ.get("ADZUNA_APP_KEY")
+    if not (app_id and key):
+        logger.warning("adzuna: ADZUNA_APP_ID / ADZUNA_APP_KEY not set, skipping")
+        return pd.DataFrame()
+    rows = []
+    for term in cfg.get("adzuna_searches", []):
+        r = requests.get("https://api.adzuna.com/v1/api/jobs/de/search/1", timeout=30, params={
+            "app_id": app_id, "app_key": key, "what": term, "results_per_page": 50,
+            "max_days_old": max(1, round(cfg["hours_old"] / 24)), "content-type": "application/json"})
+        r.raise_for_status()
+        for j in r.json().get("results", []):
+            url = (j.get("redirect_url") or "").split("?")[0]
+            if url in skip_urls or not STUDENT_TITLE.search(j.get("title") or ""):
+                continue
+            rows.append({
+                "title": _text(j.get("title")), "company": (j.get("company") or {}).get("display_name"),
+                "location": (j.get("location") or {}).get("display_name"), "site": "adzuna",
+                "date_posted": (j.get("created") or "")[:10] or None,
+                "job_url": url, "job_url_direct": None, "description": _text(j.get("description")),
+            })
+        time.sleep(1)
+    return pd.DataFrame(rows)
+
+
+def _germantechjobs(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """The board's public XML job feed, filtered to student titles. Its dates are unreliable (years
+    old on live jobs and would expire them at once), so the date found is used."""
+    r = _utf8(requests.get("https://germantechjobs.de/job_feed.xml", headers=WEB_HEADERS, timeout=60))
+    r.raise_for_status()
+    rows = []
+    for job in re.findall(r"<job .*?</job>", r.text, re.S):
+        tag = lambda t: (re.search(rf"<{t}><!\[CDATA\[(.*?)\]\]></{t}>", job, re.S) or [None, ""])[1].strip()
+        title, url = tag("title"), tag("url")
+        if url in skip_urls or not STUDENT_TITLE.search(title):
+            continue
+        rows.append({
+            "title": html.unescape(title), "company": tag("company"), "location": tag("city"),
+            "site": "germantechjobs", "date_posted": None, "job_url": url, "job_url_direct": None,
+            "description": _text(tag("description")),
+        })
+    return pd.DataFrame(rows)
+
+
+def _maxplanck(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """The Max Planck Society's official RSS feed of its newest positions, filtered to student titles."""
+    r = requests.get("https://www.mpg.de/feeds/stellenangebote.rss", headers=WEB_HEADERS, timeout=30)
+    r.raise_for_status()
+    rows = []
+    for item in re.findall(r"<item>(.*?)</item>", r.text, re.S):
+        tag = lambda t: html.unescape((re.search(rf"<{t}>(.*?)</{t}>", item, re.S) or [None, ""])[1]).strip()
+        title, url = tag("title"), tag("link")
+        if url in skip_urls or not STUDENT_TITLE.search(title):
+            continue
+        rows.append({
+            "title": title, "company": "Max-Planck-Gesellschaft", "location": None, "site": "maxplanck",
+            "date_posted": pd.to_datetime(tag("pubDate"), errors="coerce", utc=True).date().isoformat()
+            if tag("pubDate") else None,
+            "job_url": url, "job_url_direct": None, "description": _text(tag("description")),
+        })
+    return pd.DataFrame(rows)
+
+
+def _wearedevelopers(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """The site's documented Markdown job search (wearedevelopers.com/agents.md). Job pages answered
+    with a Cloudflare block in testing, so only the listing's fields are used."""
+    cutoff = pd.Timestamp.now() - pd.Timedelta(days=cfg.get("expire_days", 7))
+    rows = {}
+    for term in cfg.get("wearedevelopers_searches", []):
+        for page in range(1, cfg.get("wearedevelopers_max_pages", 2) + 1):
+            time.sleep(1)
+            r = requests.get("https://www.wearedevelopers.com/jobs.md", headers=WEB_HEADERS, timeout=30,
+                             params={"country": "DE", "q": term, "page": page})
+            r.raise_for_status()
+            jobs = re.findall(r"^## (.+?)\n(.*?)(?=^## |\Z)", r.text, re.S | re.M)
+            for title, body in jobs:
+                field = lambda f: (re.search(rf"\*\*{f}:\*\* (.+)", body) or [None, None])[1]
+                link = re.search(r"\[View job\]\((\S+?)\)", body)
+                posted = pd.to_datetime(field("Published"), errors="coerce")
+                if (not link or link[1] in skip_urls or not STUDENT_TITLE.search(title)
+                        or pd.isna(posted) or posted < cutoff):
+                    continue
+                rows[link[1]] = {
+                    "title": title.strip(), "company": field("Company"), "location": field("Location"),
+                    "site": "wearedevelopers", "date_posted": posted.date().isoformat(), "job_url": link[1],
+                    "job_url_direct": None,
+                    "description": f"{field('Experience') or ''} {field('Contract') or ''}".strip(),
+                }
+            if not jobs:
+                break
+    return pd.DataFrame(list(rows.values()))
 
 
 def _jooble(cfg: dict, term: str) -> pd.DataFrame:
@@ -426,14 +526,36 @@ def _ats_personio(slug):
                _text(" ".join(re.findall(r"<value>(.*?)</value>", pos, re.S))))
 
 
-ATS = {"greenhouse": _ats_greenhouse, "ashby": _ats_ashby, "lever": _ats_lever, "personio": _ats_personio}
+def _ats_smartrecruiters(slug, skip_urls=frozenset()):
+    """Companies here can list thousands of jobs, so ask for student roles in Germany only and fetch
+    the description of new ones."""
+    base = f"https://api.smartrecruiters.com/v1/companies/{slug}/postings"
+    found = {}
+    for q in ("werkstudent", "working student", "praktikum", "internship", "abschlussarbeit", "masterarbeit", "thesis"):
+        r = requests.get(base, params={"country": "de", "q": q, "limit": 100}, timeout=ATS_TIMEOUT)
+        r.raise_for_status()
+        found.update((j["id"], j) for j in r.json().get("content", []))
+    for job_id, j in found.items():
+        url = f"https://jobs.smartrecruiters.com/{slug}/{job_id}"
+        if url in skip_urls or not STUDENT_TITLE.search(j.get("name") or ""):
+            continue
+        time.sleep(0.5)
+        d = requests.get(f"{base}/{job_id}", timeout=ATS_TIMEOUT)
+        d.raise_for_status()
+        sections = (d.json().get("jobAd") or {}).get("sections") or {}
+        desc = " ".join((sections.get(k) or {}).get("text", "") for k in ("jobDescription", "qualifications"))
+        yield j["name"], f"{(j.get('location') or {}).get('city', '')} Germany", url, desc
+
+
+ATS = {"smartrecruiters": _ats_smartrecruiters, "greenhouse": _ats_greenhouse, "ashby": _ats_ashby, "lever": _ats_lever, "personio": _ats_personio}
 
 
 def _company_boards(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
     rows, failed = [], []
     for b in cfg.get("company_boards", []):
         try:
-            for title, where, url, desc in ATS[b["ats"]](b["slug"]):
+            feed = _ats_smartrecruiters(b["slug"], skip_urls) if b["ats"] == "smartrecruiters" else ATS[b["ats"]](b["slug"])
+            for title, where, url, desc in feed:
                 if url in skip_urls or not STUDENT_TITLE.search(title or ""):
                     continue
                 if where and not GERMANY.search(where):
@@ -507,6 +629,10 @@ def scrape_term(cfg: dict, bucket: str, term: str, only: list[str] | None = None
             sources["berlinstartupjobs"] = lambda: _berlinstartupjobs(cfg)
         if "arbeitnow" in only:
             sources["arbeitnow"] = lambda: _arbeitnow(cfg, skip_urls)
+        for name, fn in (("adzuna", _adzuna), ("germantechjobs", _germantechjobs),
+                         ("maxplanck", _maxplanck), ("wearedevelopers", _wearedevelopers)):
+            if name in only:
+                sources[name] = lambda fn=fn: fn(cfg, skip_urls)
 
     def run(name, fn):
         _pace(cfg, name)

@@ -7,6 +7,7 @@
 | `GEMINI_API_KEY` | scraper, backend | required for Gemini; without it the scraper uses Ollama only |
 | `DATABASE_URL` | scraper, backend | `postgresql://board:board@localhost:5432/board` |
 | `JOOBLE_API_KEY` | scraper | optional; enables the Jooble source |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | scraper | optional; enable the Adzuna source |
 | `GEN_MODELS` | backend | `gemini-3.8-flash,gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.1-flash-lite` (cover letters, tips, CV parsing) |
 | `EMBED_MODEL` | backend | `gemini-embedding-001` |
 

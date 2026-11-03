@@ -12,7 +12,12 @@ linkedin_fetch_description: true   # slower, but gives the LLM much better input
 # Extra boards: arbeitnow, jooble (APIs; jooble needs JOOBLE_API_KEY); stepstone / xing / jobware / fraunhofer (research)
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
-extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer"]
+extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
+              "adzuna", "germantechjobs", "wearedevelopers", "maxplanck"]
+# Read once per run; adzuna needs ADZUNA_APP_ID and ADZUNA_APP_KEY, and is skipped without them
+adzuna_searches: ["Werkstudent Informatik", "Werkstudent Software", "Werkstudent Data", "Praktikum Informatik", "Masterarbeit Informatik", "Abschlussarbeit Informatik"]
+wearedevelopers_searches: ["werkstudent", "working student", "praktikum", "internship", "masterarbeit", "thesis"]
+wearedevelopers_max_pages: 2
 jooble_max_requests: 20   # the free Jooble key has 500 requests in total; this many per run (first terms)
 html_board_max_jobs: 35    # new postings fetched per term per HTML board (known ones are skipped first)
 stepstone_max_pages: 3     # StepStone reads the next page only while a page is full and mostly new
@@ -65,6 +70,7 @@ linkedin_detail_gap_s: 1.5  # between job pages; pages of known jobs aren't requ
 #   ashby:      api.ashbyhq.com/posting-api/job-board/<slug>
 #   lever:      api.lever.co/v0/postings/<slug>?mode=json
 #   personio:   <slug>.jobs.personio.de/xml
+#   smartrecruiters: api.smartrecruiters.com/v1/companies/<slug>/postings
 # All entries below were checked to return jobs (student roles open when added in brackets).
 company_boards:
   - {company: "1KOMMA5°", ats: personio, slug: 1komma5grad}          # [34]
@@ -93,6 +99,9 @@ company_boards:
   - {company: "Forto", ats: ashby, slug: forto}
   - {company: "everphone", ats: personio, slug: everphone}
   - {company: "Contentful", ats: greenhouse, slug: contentful}
+  - {company: "Bosch", ats: smartrecruiters, slug: BoschGroup}
+  - {company: "Continental", ats: smartrecruiters, slug: Continental}
+  - {company: "Sixt", ats: smartrecruiters, slug: Sixt}
 berlinstartupjobs: true    # official RSS feed (engineering); mostly full-time roles
 
 # Each bucket is a hint only; the LLM decides the final category.
