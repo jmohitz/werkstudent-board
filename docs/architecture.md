@@ -45,6 +45,7 @@ Three parts share one Postgres database:
 | Adzuna | official REST API (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) | built but not in `extra_sites`: the free key has only 25 calls in total |
 | GermanTechJobs | public XML job feed | once per run, student titles only; its dates are unreliable, so the date found is used |
 | WeAreDevelopers | documented Markdown job search | once per run; job pages returned a Cloudflare block, so listing fields only |
+| eFinancialCareers | search pages allowed by robots.txt (`/jobs/<term>/in-germany`), listings read from the embedded page state | once per run, 10 s between requests (its crawl-delay); finance, insurance and fintech, so many roles are non-technical and get dropped. Summary only (about 500 characters) |
 | Max Planck Society | official RSS feed | newest ~30 positions, student titles only |
 
 Not included: Helmholtz (`robots.txt` disallows search URLs), DLR (no usable listing found), Absolventa (search couldn't be filtered from a script), Stellenwerk (few IT roles, no structured data), Jobvector and DFKI (Cloudflare challenge), get-in-it.de (filters only client-side, few

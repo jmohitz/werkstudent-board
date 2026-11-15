@@ -22,6 +22,7 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `location`, `country_indeed` | JobSpy location settings (Germany) |
 | `sites` | JobSpy boards: `indeed`, `linkedin`, `glassdoor` |
 | `hours_old` | only postings from the last N hours (26 = daily run with some slack). `main.py --hours-old` overrides it for one run |
+| `linkedin_hours_old` | LinkedIn only: look back this many hours instead (72), so postings missed while LinkedIn was rate-limiting are picked up by a later run. Never shorter than `hours_old` |
 | `results_per_search` | results per term per JobSpy site |
 | `linkedin_fetch_description` | fetch full LinkedIn descriptions (slower, much better classification) |
 | `jooble_max_requests` | Jooble API calls per run (20); the free key has 500 in total |

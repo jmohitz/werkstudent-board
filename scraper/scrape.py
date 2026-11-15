@@ -20,7 +20,7 @@ logger = logging.getLogger("scrape")
 
 # Sources fed once per run instead of once per term (their results don't depend on the term)
 TERM_INDEPENDENT = {"company_boards", "berlinstartupjobs", "arbeitnow", "adzuna", "germantechjobs",
-                    "maxplanck", "wearedevelopers"}
+                    "maxplanck", "wearedevelopers", "efinancialcareers"}
 
 _last_call: dict[str, float] = {}
 _pace_lock = threading.Lock()
@@ -60,7 +60,8 @@ def iter_searches(cfg: dict):
     if "arbeitnow" in cfg.get("extra_sites", []):
         yield "startups", "Arbeitnow newest jobs", ["arbeitnow"]
     for name, label in (("adzuna", "Adzuna"), ("germantechjobs", "GermanTechJobs feed"),
-                        ("wearedevelopers", "WeAreDevelopers"), ("maxplanck", "Max Planck feed")):
+                        ("wearedevelopers", "WeAreDevelopers"), ("maxplanck", "Max Planck feed"),
+                        ("efinancialcareers", "eFinancialCareers")):
         if name in cfg.get("extra_sites", []):
             yield "boards", label, [name]
 
@@ -147,16 +148,27 @@ def _jobspy(cfg: dict, term: str, sites: list[str], skip_urls: set = frozenset()
             sites = [s for s in sites if s != "linkedin"]
             if not sites:
                 return pd.DataFrame()
-    df = scrape_jobs(
-        site_name=sites,
-        search_term=term,
-        location=cfg["location"],
-        results_wanted=cfg["results_per_search"],
-        hours_old=cfg["hours_old"],
-        country_indeed=cfg["country_indeed"],
-        linkedin_fetch_description=cfg.get("linkedin_fetch_description", False),
-        **extra,
-    )
+    def fetch(site_names, hours):
+        return scrape_jobs(
+            site_name=site_names,
+            search_term=term,
+            location=cfg["location"],
+            results_wanted=cfg["results_per_search"],
+            hours_old=hours,
+            country_indeed=cfg["country_indeed"],
+            linkedin_fetch_description=cfg.get("linkedin_fetch_description", False),
+            **extra,
+        )
+
+    # LinkedIn can look back further than the other sites, so jobs missed while it was blocked are caught later
+    li_hours = max(cfg.get("linkedin_hours_old") or 0, cfg["hours_old"])  # --hours-old can still widen it
+    if "linkedin" in sites and li_hours != cfg["hours_old"]:
+        others = [s for s in sites if s != "linkedin"]
+        frames = [fetch(["linkedin"], li_hours)] + ([fetch(others, cfg["hours_old"])] if others else [])
+        frames = [f for f in frames if not f.empty]
+        df = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+    else:
+        df = fetch(sites, cfg["hours_old"])
     # jobs whose page was blocked have no description to classify: leave them for the retry
     if "linkedin" in sites and guard.failed and not df.empty:
         df = df[~df["job_url"].isin(guard.failed)].reset_index(drop=True)
@@ -329,6 +341,51 @@ def _wearedevelopers(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
                     "description": f"{field('Experience') or ''} {field('Contract') or ''}".strip(),
                 }
             if not jobs:
+                break
+    return pd.DataFrame(list(rows.values()))
+
+
+def _efinancialcareers(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """eFinancialCareers search pages (/jobs/<term>/in-germany, allowed by its robots.txt; its /search
+    and /v1 API are not). The listings are in the page's Angular state, 15 per page. Banks, insurers
+    and fintechs: many roles are non-technical and are dropped by the classifier. robots.txt asks
+    for 10 s between requests."""
+    base = "https://www.efinancialcareers.de"
+    cutoff = pd.Timestamp.now(tz="UTC") - pd.Timedelta(days=cfg.get("expire_days", 7))
+    rows = {}
+
+    def listings(node):
+        if isinstance(node, dict):
+            if "title" in node and "detailsPageUrl" in node:
+                yield node
+            for v in node.values():
+                yield from listings(v)
+        elif isinstance(node, list):
+            for v in node:
+                yield from listings(v)
+
+    for slug in cfg.get("efinancialcareers_searches", []):
+        for page in range(1, cfg.get("efinancialcareers_max_pages", 2) + 1):
+            time.sleep(10)
+            r = requests.get(f"{base}/jobs/{slug}/in-germany", headers=WEB_HEADERS, timeout=30,
+                             params={"page": page} if page > 1 else None)
+            r.raise_for_status()
+            state = re.search(r'<script id="ng-state" type="application/json">(.*?)</script>', r.text, re.S)
+            jobs = list(listings(json.loads(state[1]))) if state else []
+            fresh = 0
+            for j in jobs:
+                url = base + j["detailsPageUrl"]
+                posted = pd.to_datetime(j.get("postedDate"), errors="coerce", utc=True)
+                if url in skip_urls or not STUDENT_TITLE.search(j["title"]) or pd.isna(posted) or posted < cutoff:
+                    continue
+                fresh += 1
+                rows[url] = {
+                    "title": j["title"].strip(), "company": j.get("companyName"), "location": j.get("jobLocation", {}).get("city")
+                    if isinstance(j.get("jobLocation"), dict) else j.get("jobLocation"),
+                    "site": "efinancialcareers", "date_posted": posted.date().isoformat(), "job_url": url,
+                    "job_url_direct": None, "description": j.get("summary") or "",
+                }
+            if len(jobs) < 15 or not fresh:  # last page, or nothing new on this one
                 break
     return pd.DataFrame(list(rows.values()))
 
@@ -637,7 +694,8 @@ def scrape_term(cfg: dict, bucket: str, term: str, only: list[str] | None = None
         if "arbeitnow" in only:
             sources["arbeitnow"] = lambda: _arbeitnow(cfg, skip_urls)
         for name, fn in (("adzuna", _adzuna), ("germantechjobs", _germantechjobs),
-                         ("maxplanck", _maxplanck), ("wearedevelopers", _wearedevelopers)):
+                         ("maxplanck", _maxplanck), ("wearedevelopers", _wearedevelopers),
+                         ("efinancialcareers", _efinancialcareers)):
             if name in only:
                 sources[name] = lambda fn=fn: fn(cfg, skip_urls)
 

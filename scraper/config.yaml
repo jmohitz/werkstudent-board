@@ -4,21 +4,24 @@ country_indeed: "germany"
 
 # JobSpy sites. indeed + linkedin are the most reliable for Germany.
 # You can also try "glassdoor" and "google" (google uses google_search_term internally).
-sites: ["indeed", "linkedin", "glassdoor"]
+sites: ["indeed", "linkedin", "glassdoor"]   # LinkedIn was off Nov 12-14 to let its rate limit (429) reset
 
 hours_old: 26              # a bit more than 24h so a late run doesn't miss anything
+linkedin_hours_old: 72     # LinkedIn only: longer, so postings missed while it was blocking (429) are picked up later
 results_per_search: 40     # per search term per site
 linkedin_fetch_description: true   # slower, but gives the LLM much better input
 # Extra boards: arbeitnow, jooble (APIs; jooble needs JOOBLE_API_KEY); stepstone / xing / jobware / fraunhofer (research)
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
 extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
-              "germantechjobs", "wearedevelopers", "maxplanck"]
+              "germantechjobs", "wearedevelopers", "maxplanck"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
 # Read once per run. adzuna (not in extra_sites yet): needs ADZUNA_APP_ID and ADZUNA_APP_KEY; the free key has only
 # 25 calls in total and this list uses one call per term, so add it after upgrading the plan
 adzuna_searches: ["Werkstudent Informatik", "Werkstudent Software", "Werkstudent Data", "Praktikum Informatik", "Masterarbeit Informatik", "Abschlussarbeit Informatik"]
 wearedevelopers_searches: ["werkstudent", "working student", "praktikum", "internship", "masterarbeit", "thesis"]
 wearedevelopers_max_pages: 2
+efinancialcareers_searches: ["werkstudent-it", "werkstudent-data", "werkstudent-informatik", "working-student", "praktikum-it", "internship-technology", "masterarbeit"]  # /jobs/<slug>/in-germany
+efinancialcareers_max_pages: 2   # 15 per page, 10 s apart (robots.txt crawl-delay)
 jooble_max_requests: 20   # the free Jooble key has 500 requests in total; this many per run (first terms)
 html_board_max_jobs: 35    # new postings fetched per term per HTML board (known ones are skipped first)
 stepstone_max_pages: 3     # StepStone reads the next page only while a page is full and mostly new
@@ -35,6 +38,7 @@ arbeitsagentur:            # Bundesagentur fuer Arbeit Jobsuche API
     - "Werkstudent IT"
     - "Werkstudent Informatik"
     - "Werkstudent Wirtschaftsinformatik"
+    - "Werkstudent IT Projektmanagement"
     - "Werkstudent Software"
     - "Werkstudent Anwendungsentwicklung"
     - "Werkstudent Datenanalyse"
@@ -139,19 +143,19 @@ searches:
     - "Werkstudent Python"
     - "Werkstudent C++"
     - "Werkstudent C# .NET"
-    - "Werkstudent TypeScript React"
     - "Werkstudent Embedded Software"
     - "Werkstudent Testautomatisierung"
     - "Werkstudent SAP Entwicklung"
     - "Werkstudent Wirtschaftsinformatik"
+    - "Werkstudent IT Projektmanagement"
     - "Working Student Backend"
     - "Working Student Frontend"
     - "Working Student Full Stack"
     # --- data ---
     - "Werkstudent Data Science"
     - "Werkstudent Data Analytics"
-    - "Werkstudent Data Analyst"
     - "Werkstudent Business Intelligence"
+    - "Werkstudent Power BI"
     - "Werkstudent SQL Datenbanken"
     - "Working Student Data Engineer"
     - "Working Student Data Analyst"
@@ -166,6 +170,7 @@ searches:
     - "Werkstudent Robotik"
     - "Working Student Machine Learning"
     - "Working Student AI"
+    - "Studentische Hilfskraft KI"
     # --- infrastructure / security ---
     - "Werkstudent DevOps"
     - "Werkstudent Cloud"
@@ -181,16 +186,13 @@ searches:
     - "Pflichtpraktikum Informatik"
     - "Praktikum Software Engineer"
     - "Internship Software Engineer"
-    - "Praktikum AI Engineer"
     - "Praktikum Java Entwickler"
     - "Praktikum Backend Entwicklung"
     # --- software ---
     - "Praktikum Informatik"
     - "Praktikum Softwareentwicklung"
-    - "Pflichtpraktikum Softwareentwicklung"
     - "Praxissemester Informatik"
     - "Praktikum Frontend"
-    - "Praktikum Full Stack"
     - "Praktikum Webentwicklung"
     - "Praktikum App Entwicklung"
     - "Praktikum Embedded Software"
@@ -214,7 +216,6 @@ searches:
     # --- infrastructure / security ---
     - "Praktikum DevOps"
     - "Praktikum Cloud"
-    - "Praktikum IT Security"
     - "Internship DevOps"
     - "Internship Cybersecurity"
   thesis:
@@ -231,23 +232,15 @@ searches:
     - "Masterarbeit Künstliche Intelligenz"
     - "Masterarbeit KI"
     - "Masterarbeit Computer Vision"
-    - "Masterarbeit NLP"
-    - "Masterarbeit Deep Learning"
     - "Masterarbeit Robotik"
     - "Masterarbeit IT-Sicherheit"
     - "Masterarbeit Embedded Systems"
-    - "Masterarbeit Cloud"
-    - "Masterarbeit Wirtschaftsinformatik"
-    - "Master thesis Machine Learning"
     - "Master thesis Data Science"
     - "Master thesis Computer Science"
     # --- bachelor / general ---
     - "Bachelorarbeit Informatik"
     - "Bachelorarbeit Software Engineering"
-    - "Bachelorarbeit Data Science"
-    - "Bachelorarbeit Machine Learning"
     - "Bachelorarbeit Wirtschaftsinformatik"
-    - "Bachelor thesis Computer Science"
     - "Abschlussarbeit Machine Learning"
     - "Abschlussarbeit Data Science"
     - "Abschlussarbeit Softwareentwicklung"
