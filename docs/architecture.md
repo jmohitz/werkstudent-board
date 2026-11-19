@@ -40,12 +40,13 @@ Three parts share one Postgres database:
 | Jooble | official REST API (`JOOBLE_API_KEY`) | short snippets only; the free key has 500 requests in total, capped per run |
 | StepStone | the search page's embedded result JSON (title, company, date, snippet) | posting pages time out for scripts, so they aren't fetched |
 | Xing, Jobware, Fraunhofer | search page + each posting's schema.org `JobPosting` data (JSON-LD or microdata) | best-effort HTML; up to 35 new postings per term, known ones skipped before fetching |
-| Company career pages | public ATS feeds: Greenhouse, Ashby, Lever, Personio, SmartRecruiters | 29 companies; only student titles in Germany/remote are kept |
+| Company career pages | public ATS feeds: Greenhouse, Ashby, Lever, Personio, SmartRecruiters | 83 companies (50 vetted from the Stellenpilot watchlist, MIT); only student titles in Germany/remote are kept |
 | Berlin Startup Jobs | official RSS feed (engineering) | mostly full-time, filtered out later |
 | Adzuna | official REST API (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) | built but not in `extra_sites`: the free key has only 25 calls in total |
 | GermanTechJobs | public XML job feed | once per run, student titles only; its dates are unreliable, so the date found is used |
 | WeAreDevelopers | documented Markdown job search | once per run; job pages returned a Cloudflare block, so listing fields only |
 | eFinancialCareers | search pages allowed by robots.txt (`/jobs/<term>/in-germany`), listings read from the embedded page state | once per run, 10 s between requests (its crawl-delay); finance, insurance and fintech, so many roles are non-technical and get dropped. Summary only (about 500 characters) |
+| workingstudentjobs.de | free keyless JSON API (`/api/v1/jobs`, fields tech and engineering); no ad text, so the description is built from skills, languages and study details. Terms: link each job, no re-hosting as a competing board | once per run, up to 3 pages of 300 per field |
 | Max Planck Society | official RSS feed | newest ~30 positions, student titles only |
 
 Not included: Helmholtz (`robots.txt` disallows search URLs), DLR (no usable listing found), Absolventa (search couldn't be filtered from a script), Stellenwerk (few IT roles, no structured data), Jobvector and DFKI (Cloudflare challenge), get-in-it.de (filters only client-side, few

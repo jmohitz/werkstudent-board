@@ -14,7 +14,7 @@ linkedin_fetch_description: true   # slower, but gives the LLM much better input
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
 extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
-              "germantechjobs", "wearedevelopers", "maxplanck"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
+              "germantechjobs", "wearedevelopers", "maxplanck", "workingstudentjobs"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
 # Read once per run. adzuna (not in extra_sites yet): needs ADZUNA_APP_ID and ADZUNA_APP_KEY; the free key has only
 # 25 calls in total and this list uses one call per term, so add it after upgrading the plan
 adzuna_searches: ["Werkstudent Informatik", "Werkstudent Software", "Werkstudent Data", "Praktikum Informatik", "Masterarbeit Informatik", "Abschlussarbeit Informatik"]
@@ -22,6 +22,8 @@ wearedevelopers_searches: ["werkstudent", "working student", "praktikum", "inter
 wearedevelopers_max_pages: 2
 efinancialcareers_searches: ["werkstudent-it", "werkstudent-data", "werkstudent-informatik", "working-student", "praktikum-it", "internship-technology", "masterarbeit"]  # /jobs/<slug>/in-germany
 efinancialcareers_max_pages: 2   # 15 per page, 10 s apart (robots.txt crawl-delay)
+workingstudentjobs_fields: ["tech", "engineering"]   # workingstudentjobs.de: keyless API, no ad text (skills/languages only)
+workingstudentjobs_max_pages: 3                      # 300 jobs per page per field
 jooble_max_requests: 20   # the free Jooble key has 500 requests in total; this many per run (first terms)
 html_board_max_jobs: 35    # new postings fetched per term per HTML board (known ones are skipped first)
 stepstone_max_pages: 3     # StepStone reads the next page only while a page is full and mostly new
@@ -111,6 +113,57 @@ company_boards:
   - {company: "QAware", ats: personio, slug: qaware}                 # [2]
   - {company: "akquinet", ats: personio, slug: akquinet}             # [1]
   - {company: "ottonova", ats: personio, slug: ottonova}             # [1]
+  # from the Stellenpilot watchlist (MIT), kept only if student roles in Germany were open on 2026-11-19
+  - {company: "AUTO1 Group", ats: smartrecruiters, slug: auto1}       # [79]
+  - {company: "Westwing", ats: personio, slug: westwing}              # [13]
+  - {company: "Delivery Hero", ats: smartrecruiters, slug: deliveryhero}# [5]
+  - {company: "EGYM", ats: ashby, slug: egym}                         # [5]
+  - {company: "FINN", ats: lever, slug: finn}                         # [5]
+  - {company: "Scout24", ats: greenhouse, slug: scout24}              # [5]
+  - {company: "Upvest", ats: ashby, slug: upvest}                     # [5]
+  - {company: "ANTON", ats: personio, slug: anton}                    # [4]
+  - {company: "Avi Medical", ats: greenhouse, slug: avimedical}       # [4]
+  - {company: "Brainlab", ats: smartrecruiters, slug: brainlab}       # [4]
+  - {company: "IONOS DE", ats: greenhouse, slug: ionos}               # [4]
+  - {company: "MILES Mobility GmbH", ats: personio, slug: miles-mobility}# [4]
+  - {company: "Notion", ats: ashby, slug: notion}                     # [4]
+  - {company: "trivago", ats: greenhouse, slug: trivago}              # [4]
+  - {company: "gematik", ats: personio, slug: gematik}                # [3]
+  - {company: "Merantix", ats: personio, slug: merantix}              # [3]
+  - {company: "Netlight", ats: lever, slug: netlight}                 # [3]
+  - {company: "Statista", ats: ashby, slug: statista}                 # [3]
+  - {company: "Studyflix GmbH", ats: personio, slug: studyflix-gmbh}  # [3]
+  - {company: "The Exploration Company", ats: ashby, slug: the-exploration-company}# [3]
+  - {company: "ALTEN", ats: smartrecruiters, slug: alten}             # [2]
+  - {company: "Cohere", ats: ashby, slug: cohere}                     # [2]
+  - {company: "Databricks", ats: greenhouse, slug: databricks}        # [2]
+  - {company: "Entrix GmbH", ats: personio, slug: entrix}             # [2]
+  - {company: "Jameda", ats: ashby, slug: jameda}                     # [2]
+  - {company: "Knowunity GmbH", ats: ashby, slug: knowunity}          # [2]
+  - {company: "KoRo", ats: ashby, slug: koro}                         # [2]
+  - {company: "NavVis", ats: greenhouse, slug: navvis}                # [2]
+  - {company: "Oviva", ats: ashby, slug: oviva}                       # [2]
+  - {company: "Snowflake", ats: ashby, slug: snowflake}               # [2]
+  - {company: "Superchat", ats: greenhouse, slug: superchat}          # [2]
+  - {company: "Zenjob", ats: ashby, slug: zenjob}                     # [2]
+  - {company: "Ampere AG", ats: personio, slug: ampere}               # [1]
+  - {company: "bettermarks", ats: personio, slug: bettermarks}        # [1]
+  - {company: "Billie", ats: ashby, slug: billie}                     # [1]
+  - {company: "Capmo", ats: personio, slug: capmo}                    # [1]
+  - {company: "casavi GmbH", ats: personio, slug: casavi}             # [1]
+  - {company: "ClickHouse", ats: ashby, slug: clickhouse}             # [1]
+  - {company: "edyoucated", ats: personio, slug: edyoucated}          # [1]
+  - {company: "envelio", ats: personio, slug: envelio}                # [1]
+  - {company: "Evernest", ats: greenhouse, slug: evernest}            # [1]
+  - {company: "getquin", ats: personio, slug: getquin}                # [1]
+  - {company: "immowelt", ats: ashby, slug: immowelt}                 # [1]
+  - {company: "Luminovo", ats: ashby, slug: luminovo}                 # [1]
+  - {company: "Moss", ats: ashby, slug: moss}                         # [1]
+  - {company: "node.energy", ats: personio, slug: node-energy}        # [1]
+  - {company: "ProGlove", ats: personio, slug: proglove}              # [1]
+  - {company: "Tanso Technologies GmbH", ats: personio, slug: tanso}  # [1]
+  - {company: "Wandelbots GmbH", ats: personio, slug: wandelbots}     # [1]
+  - {company: "Zattoo", ats: greenhouse, slug: zattoo}                # [1]
 berlinstartupjobs: true    # official RSS feed (engineering); mostly full-time roles
 
 # Each bucket is a hint only; the LLM decides the final category.

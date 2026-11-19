@@ -8,7 +8,7 @@ import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote_plus
 
 import pandas as pd
@@ -20,7 +20,7 @@ logger = logging.getLogger("scrape")
 
 # Sources fed once per run instead of once per term (their results don't depend on the term)
 TERM_INDEPENDENT = {"company_boards", "berlinstartupjobs", "arbeitnow", "adzuna", "germantechjobs",
-                    "maxplanck", "wearedevelopers", "efinancialcareers"}
+                    "maxplanck", "wearedevelopers", "efinancialcareers", "workingstudentjobs"}
 
 _last_call: dict[str, float] = {}
 _pace_lock = threading.Lock()
@@ -61,7 +61,8 @@ def iter_searches(cfg: dict):
         yield "startups", "Arbeitnow newest jobs", ["arbeitnow"]
     for name, label in (("adzuna", "Adzuna"), ("germantechjobs", "GermanTechJobs feed"),
                         ("wearedevelopers", "WeAreDevelopers"), ("maxplanck", "Max Planck feed"),
-                        ("efinancialcareers", "eFinancialCareers")):
+                        ("efinancialcareers", "eFinancialCareers"),
+                        ("workingstudentjobs", "workingstudentjobs.de")):
         if name in cfg.get("extra_sites", []):
             yield "boards", label, [name]
 
@@ -390,6 +391,48 @@ def _efinancialcareers(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
     return pd.DataFrame(list(rows.values()))
 
 
+def _workingstudentjobs(cfg: dict, skip_urls: set = frozenset()) -> pd.DataFrame:
+    """Free, keyless Werkstudent/internship API for Germany (https://www.workingstudentjobs.de/developers).
+    Terms: link each job, don't re-host the listings as a competing board, under 60 requests a minute.
+    Read once per run for the configured fields, jobs first seen in the last `hours_old` hours. The
+    feed has no ad text, so the description is built from its skills, languages and study details."""
+    base = "https://www.workingstudentjobs.de/api/v1/jobs"
+    since = (datetime.now(timezone.utc) - timedelta(hours=cfg["hours_old"])).date().isoformat()
+    rows = []
+    for field in cfg.get("workingstudentjobs_fields", ["tech", "engineering"]):
+        url, params = base, {"since": since, "limit": 300, "field": field}
+        for _ in range(cfg.get("workingstudentjobs_max_pages", 3)):
+            r = requests.get(url, params=params, headers=WEB_HEADERS, timeout=30)
+            r.raise_for_status()
+            data = r.json()
+            for j in data.get("data", []):
+                if j.get("url") in skip_urls:
+                    continue
+                d, loc = j.get("details") or {}, j.get("location") or {}
+                desc = "\n".join(x for x in (
+                    f"Type: {', '.join(j.get('types') or [])}; field: {j.get('field')} / {j.get('sub_field')}",
+                    f"Working mode: {j.get('working_mode')}",
+                    f"Skills: {', '.join(j.get('skills') or [])}" if j.get("skills") else "",
+                    f"Languages: {', '.join(f'{k} {v}' for k, v in (j.get('languages') or {}).items())}",
+                    f"German level: {d['german_level'].get('cefr', '') if isinstance(d['german_level'], dict) else d['german_level']}" if d.get("german_level") else "",
+                    f"Study fields: {', '.join(d.get('study_fields') or [])}" if d.get("study_fields") else "",
+                    f"Hours per week: {'-'.join(str(v) for v in d['hours_per_week'].values() if v)}"
+                    if isinstance(d.get("hours_per_week"), dict) and any(d["hours_per_week"].values()) else "",
+                ) if x)
+                rows.append({
+                    "title": j.get("title"), "company": (j.get("company") or {}).get("name"),
+                    "location": ("Remote, " if j.get("working_mode") == "remote" else "") + (loc.get("city") or "Germany"),
+                    "site": "workingstudentjobs",
+                    "date_posted": (j.get("posted_at") or j.get("first_seen_at") or "")[:10] or None,
+                    "job_url": j.get("url"), "job_url_direct": j.get("apply_url"), "description": desc,
+                })
+            url, params = (data.get("links") or {}).get("next"), None
+            if not url:
+                break
+            time.sleep(2)
+    return pd.DataFrame(rows)
+
+
 def _jooble(cfg: dict, term: str) -> pd.DataFrame:
     """Official Jooble REST API (free key: https://jooble.org/api/about), JOOBLE_API_KEY in .env.
     The website itself blocks scripts, so the API is the only route. The free key has 500
@@ -695,7 +738,8 @@ def scrape_term(cfg: dict, bucket: str, term: str, only: list[str] | None = None
             sources["arbeitnow"] = lambda: _arbeitnow(cfg, skip_urls)
         for name, fn in (("adzuna", _adzuna), ("germantechjobs", _germantechjobs),
                          ("maxplanck", _maxplanck), ("wearedevelopers", _wearedevelopers),
-                         ("efinancialcareers", _efinancialcareers)):
+                         ("efinancialcareers", _efinancialcareers),
+                         ("workingstudentjobs", _workingstudentjobs)):
             if name in only:
                 sources[name] = lambda fn=fn: fn(cfg, skip_urls)
 
