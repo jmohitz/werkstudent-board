@@ -13,8 +13,9 @@ Three parts share one Postgres database:
 `scraper/main.py` runs these steps:
 
 1. **Expire** jobs posted more than `expire_days` (7) ago, except jobs you track in the application tracker.
+   Company career-page jobs stay while the company still lists them (`last_listed`).
 2. **Load known jobs** (URLs and title+company) from the database, including `rejected_jobs`, and CSV backups, so nothing is
-   classified twice.
+   classified twice. A career-page job that left the board but is listed again counts as new.
 3. **For each search** (`config.yaml` `searches`, then Arbeitsagentur-only searches, then the startup
    sources):
    1. scrape every source for the term **in parallel**, each site at its own pace (a failing source is
@@ -52,6 +53,12 @@ Three parts share one Postgres database:
 Not included: Helmholtz (`robots.txt` disallows search URLs), DLR (no usable listing found), Absolventa (search couldn't be filtered from a script), Stellenwerk (few IT roles, no structured data), Jobvector and DFKI (Cloudflare challenge), get-in-it.de (filters only client-side, few
 student roles), JobTeaser university portals (login required). Blocks are never worked around.
 
+Code: `scraper/sources/` has one module per kind of source (see its `__init__.py`); every source returns
+the same columns (`common.job()`). `scraper/scrape.py` decides which sources run for a search.
+**Adding a source:** write a function in `boards.py` (`(cfg, term, skip_urls)`, searched per term) and add it
+to `PER_TERM`, or in `feeds.py` (`(cfg, skip_urls)`, read once per run) and add it to `ONCE_PER_RUN` in
+`scrape.py`; then list its name under `extra_sites` in `config.yaml`.
+
 ### Classification (`scraper/classify.py`)
 
 Each job's title, company, location, a keyword hint from the title and up to 4,000 characters of the
@@ -65,7 +72,7 @@ It is **profile-free**: it describes the job, it does not judge fit. Backends, t
 1. **Gemini models** from `gemini.models`, best first. Free-tier quotas are per model, so each model
    is throttled to its own requests-per-minute and a busy model hands the job to the next one; the
    quotas add up (~25 jobs/min). A model over its daily quota is skipped for the rest of the run.
-2. **Ollama** (`qwen2.5:3b`), local, if every Gemini model is unavailable.
+2. **Ollama** (`qwen3:4b`), local, if every Gemini model is unavailable.
 3. **Keyword fallback**: category from the title, everything else unknown.
 
 Guards: output length is capped and requests time out (small models can loop forever inside a JSON

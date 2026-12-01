@@ -10,14 +10,15 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Literal
 
+import ai
+import llm
+import matching
+import regions
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-import ai
-import llm
-import matching
 from db import query
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
@@ -109,6 +110,7 @@ def list_jobs(
     work_mode: str | None = None,
     site: str | None = Query(None, description="source, e.g. linkedin, xing, arbeitsagentur, careers"),
     posted: str | None = Query(None, description="today, yesterday, 3d, 7d or 30d"),
+    region: str | None = Query(None, description="German state code (nw, be, by, ...) or other"),
     english_only: bool = Query(False, description="hide jobs that require German"),
     status: str | None = Query(None, description="tracked (any status) or one application status"),
     q: str | None = Query(None, description="Search title, company, stack and summary"),
@@ -124,6 +126,10 @@ def list_jobs(
     if site:
         where.append(f"{SOURCE} = %s")
         params.append(site)
+    if region in regions.LABELS:
+        cond, values = regions.condition(region)
+        where.append(cond)
+        params += values
     if posted in POSTED_RANGES:
         where.append(f"{POSTED} BETWEEN %s AND %s")
         params += list(posted_bounds(posted))
@@ -214,6 +220,12 @@ def stats():
         counts.append(f"count(*) FILTER (WHERE {POSTED} BETWEEN %s AND %s) AS \"{key}\"")
         params += list(posted_bounds(key))
     by_posted = query(f"SELECT {', '.join(counts)} FROM jobs j", params)[0]
+    region_counts, region_params = [], []
+    for key in regions.LABELS:
+        cond, values = regions.condition(key)
+        region_counts.append(f"count(*) FILTER (WHERE {cond}) AS \"{key}\"")
+        region_params += values
+    by_region = query(f"SELECT {', '.join(region_counts)} FROM jobs j", region_params)[0]
     by_status = query("SELECT status AS key, count(*) AS n FROM applications GROUP BY status")
     return {
         "total": query("SELECT count(*) AS n FROM jobs")[0]["n"],
@@ -223,6 +235,9 @@ def stats():
         "by_site": query(f"SELECT {SOURCE} AS key, count(*) AS n FROM jobs j WHERE j.site IS NOT NULL "
                          f"GROUP BY 1 ORDER BY n DESC"),
         "by_posted": by_posted,
+        # most jobs first, "other" last
+        "by_region": [{"key": k, "label": regions.LABELS[k], "n": n} for k, n in
+                      sorted(by_region.items(), key=lambda x: (x[0] == "other", -x[1]))],
         "by_status": {r["key"]: r["n"] for r in by_status},
         "embeddings": matching.embedding_progress(),
     }

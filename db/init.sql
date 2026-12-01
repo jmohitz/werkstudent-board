@@ -14,6 +14,7 @@ CREATE TABLE jobs (
     reason          TEXT,       -- legacy
     search_term     TEXT,
     date_found      DATE NOT NULL DEFAULT CURRENT_DATE,
+    last_listed     DATE,  -- company career pages: when the feed last listed it
 
     -- profile-free classification (db/migrations/002)
     seniority       TEXT,

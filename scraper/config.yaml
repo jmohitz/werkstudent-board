@@ -10,6 +10,8 @@ hours_old: 26              # a bit more than 24h so a late run doesn't miss anyt
 linkedin_hours_old: 72     # LinkedIn only: longer, so postings missed while it was blocking (429) are picked up later
 results_per_search: 40     # per search term per site
 linkedin_fetch_description: true   # slower, but gives the LLM much better input
+linkedin_details_after_scan: true  # read job pages after all searches, only for jobs no other source had
+linkedin_detail_max_pauses: 3      # then stop reading pages; the next run finds the rest again
 # Extra boards: arbeitnow, jooble (APIs; jooble needs JOOBLE_API_KEY); stepstone / xing / jobware / fraunhofer (research)
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
@@ -66,9 +68,38 @@ site_gap_s:
   google: 10
   linkedin: 10
 # LinkedIn rate limit: a 429 pauses LinkedIn only, and the terms affected are retried at the end of the run
+# LinkedIn only: its limit counts recent requests, so it searches just these terms (the ones that found the most
+# jobs for the profile, Nov 2026). The other sites still search every term.
+linkedin_searches:
+  - "Werkstudent Data"
+  - "Werkstudent Machine Learning"
+  - "Werkstudent Data Engineering"
+  - "Werkstudent LLM"
+  - "Werkstudent NLP"
+  - "Werkstudent Backend Python"
+  - "Werkstudent Cloud"
+  - "Werkstudent Data Analytics"
+  - "Werkstudent Softwareentwicklung"
+  - "Working Student Data Science"
+  - "Working Student AI"
+  - "Working Student Machine Learning"
+  - "Internship Data Engineer"
+  - "Internship Data Analyst"
+  - "Internship Machine Learning"
+  - "Internship Software Engineer"
+  - "Internship Cybersecurity"
+  - "Praktikum Machine Learning"
+  - "Praktikum Software Engineer"
+  - "Praktikum Computer Vision"
+  - "Praktikum Künstliche Intelligenz"
+  - "Praktikum Softwareentwicklung"
+  - "Praktikum Generative AI"
+  - "Praxissemester Informatik"
+  - "Master thesis AI"
+  - "Master thesis Data Science"
 linkedin_pause_s: 300
 linkedin_retry_wait_s: 1200
-linkedin_detail_gap_s: 1.5  # between job pages; pages of known jobs aren't requested at all
+linkedin_detail_gap_s: 1.5   # between job pages; pages of known jobs aren't requested at all
 
 # Startup career pages, read once per run from their applicant-tracking system's public feed.
 # Only student-looking titles (Werkstudent, intern, thesis...) in Germany/remote are kept.
@@ -346,7 +377,7 @@ gemini:
 
 ollama:
   host: "http://localhost:11434"
-  model: "qwen2.5:3b"      # alternatives: qwen3:4b (slower, ~20 s/job), llama3.2:3b, qwen2.5:7b
+  model: "qwen3:4b"        # beat qwen2.5:3b on field (48% vs 32% agreement with Gemini), ~7 s/job (Nov 2026)
   max_description_chars: 2000
 
 # ---------- Output ----------

@@ -6,12 +6,12 @@ import threading
 import time
 from typing import Literal
 
+import llm
 import numpy as np
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 
-import llm
 from db import query
 
 logger = logging.getLogger("matching")

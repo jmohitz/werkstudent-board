@@ -40,7 +40,7 @@ const LEVEL = { strong: "Strong fit", good: "Good fit", partial: "Partial fit", 
 
 // one key per sidebar list; "" = no filter
 const state = {
-  category: "", posted: "", field: "", work_mode: "", site: "", status: "", english: false, q: "",
+  category: "", posted: "", region: "", field: "", work_mode: "", site: "", status: "", english: false, q: "",
   sort: "newest", offset: 0, resume: null, openJob: null, demo: false,
 };
 const $ = (id) => document.getElementById(id);
@@ -122,7 +122,7 @@ function jobRow(j) {
 async function loadJobs(append = false) {
   if (!append) state.offset = 0;
   const p = new URLSearchParams({ limit: PAGE, offset: state.offset, sort: state.sort });
-  for (const k of ["category", "posted", "field", "work_mode", "site", "status", "q"]) if (state[k]) p.set(k, state[k]);
+  for (const k of ["category", "posted", "region", "field", "work_mode", "site", "status", "q"]) if (state[k]) p.set(k, state[k]);
   if (state.english) p.set("english_only", "true");
 
   try {
@@ -160,6 +160,8 @@ async function loadStats() {
     renderList("category", [["", "> All", s.total],
       ...s.by_category.map((c) => [c.key, `[${CAT[c.key]?.code ?? "?"}] ${CAT[c.key]?.label ?? c.key}`, c.n])]);
     renderList("posted", [["", "Any time", s.total], ...POSTED.map(([k, l]) => [k, l, s.by_posted[k]])]);
+    renderList("region", [["", "All of Germany", s.total],
+      ...s.by_region.filter((r) => r.n || r.key === state.region).map((r) => [r.key, r.label, r.n])]);
     renderList("field", [["", "All fields", s.total], ...s.by_field.map((f) => [f.key, FIELD[f.key] ?? f.key, f.n])]);
     renderList("site", [["", "All sources", s.total], ...s.by_site.map((x) => [x.key, SITE[x.key] ?? x.key, x.n])]);
     renderList("work_mode", [["", "Any", s.total], ...s.by_work_mode.map((m) => [m.key, MODE[m.key] ?? m.key, m.n])]);

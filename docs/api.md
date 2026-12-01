@@ -14,6 +14,7 @@ to the resume, tracker and AI endpoints returns `403`.
 | `category` | `working_student`, `internship`, `thesis` |
 | `field` | e.g. `data_engineering`, `ai_llm`, `software_engineering` |
 | `work_mode` | `remote`, `hybrid`, `onsite`, `unclear` |
+| `region` | German state code (`nw`, `by`, `bw`, `be`, `hh`, ...) or `other` (no city stated, or abroad) |
 | `site` | source, e.g. `linkedin`, `xing`, `arbeitsagentur`, `careers` (all startup career pages) |
 | `posted` | `today`, `yesterday`, `3d`, `7d`, `30d` (posting date, else the date found) |
 | `english_only` | `true` hides jobs that require German (keeps "unclear") |
@@ -31,6 +32,7 @@ One job including `description`, `job_url_direct`, `match` and `posting_language
 ### `GET /api/stats`
 
 Counts for the sidebar: `total`, `by_category`, `by_field`, `by_work_mode`, `by_site`, `by_posted`,
+`by_region` (`key`, `label`, `n`),
 `by_status`, and `embeddings` (`embedded`, `total`, `last_error`).
 
 ### `GET /api/insights`

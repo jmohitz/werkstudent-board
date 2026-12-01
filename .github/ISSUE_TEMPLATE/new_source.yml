@@ -1,0 +1,23 @@
+name: New job source
+description: Suggest a job board, feed or career-page system to add
+labels: [source]
+body:
+  - type: input
+    id: site
+    attributes:
+      label: Site
+      placeholder: https://example-jobs.de
+    validations:
+      required: true
+  - type: textarea
+    id: access
+    attributes:
+      label: How it can be read
+      description: An official API, RSS/XML feed, or JSON in the page? Link its docs if there are any. Sites that block automated access or need a login are not added.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it's worth adding
+      description: Roughly how many Werkstudent / internship / thesis roles in tech it lists that other sources miss.

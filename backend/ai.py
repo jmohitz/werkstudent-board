@@ -3,10 +3,10 @@ Results are cached in job_ai per (job, kind, language, resume version)."""
 import re
 from typing import Literal
 
+import llm
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-import llm
 from db import query
 
 COVER_SYSTEM = """You write cover letters for students applying to Werkstudent, internship and thesis positions in Germany.

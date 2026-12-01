@@ -152,13 +152,20 @@ def save_term_stats(term: str, scraped: int, new: int, kept: int):
         )
 
 
+def mark_listed(urls: set[str]):
+    """These postings are still on their company's career page today."""
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute("UPDATE jobs SET last_listed = %s WHERE job_url = ANY(%s)", (date.today(), list(urls)))
+
+
 def delete_expired(days: int) -> int:
-    """Delete jobs posted more than `days` ago. Jobs you track in `applications` are kept."""
+    """Delete jobs posted more than `days` ago, or for career-page jobs, last listed that long ago.
+    Jobs you track in `applications` are kept."""
     cutoff = date.today() - timedelta(days=days)  # local date, not the DB container's UTC date
     with psycopg.connect(DATABASE_URL) as conn:
         return conn.execute(
             """DELETE FROM jobs j
-               WHERE coalesce(j.date_posted, j.date_found) < %s
+               WHERE greatest(coalesce(j.date_posted, j.date_found), j.last_listed) < %s
                  AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)""",
             (cutoff,),
         ).rowcount

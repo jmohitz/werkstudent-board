@@ -69,6 +69,8 @@ docker exec -i board-db psql -U board -d board < db/migrations/001_dedupe_jobs.s
 docker exec -i board-db psql -U board -d board < db/migrations/002_classification_and_tracker.sql
 docker exec -i board-db psql -U board -d board < db/migrations/003_resume_matching_ai.sql
 docker exec -i board-db psql -U board -d board < db/migrations/004_rejected_jobs_term_stats.sql
+docker exec -i board-db psql -U board -d board < db/migrations/005_job_clicks.sql
+docker exec -i board-db psql -U board -d board < db/migrations/006_last_listed.sql
 ```
 
 ## Quotas (Gemini free tier)
@@ -92,10 +94,10 @@ Enabling billing on the key removes most of this; raise `gemini.rpm` accordingly
 | Scrape seems stuck on one term | a hanging HTTP request during a network drop; it resumes when the connection is back |
 | Frontend changes don't show | hard-reload once (Cmd+Shift+R); the server now sends `no-cache` |
 | Names like `KÃ¶ster` | encoding from pages without a charset; fixed in the scraper, old rows were repaired |
-| `[stepstone] result JSON not found` | StepStone changed its search page layout; `_stepstone()` in `scrape.py` needs the new marker |
+| `[stepstone] result JSON not found` | StepStone changed its search page layout; `stepstone()` in `scraper/sources/boards.py` needs the new marker |
 | `[jooble] no results` for every term after the first 20 | expected: `jooble_max_requests` per run is used up (the free key has 500 in total) |
 | Insights page: "Run `dbt build` ... first" | the marts don't exist yet; run `dbt build` in `analytics/` |
-| Ollama hangs | output is capped (`num_predict`) and timed out; if it still stalls, `ollama stop qwen2.5:3b` |
+| Ollama hangs | output is capped (`num_predict`) and timed out; if it still stalls, `ollama stop qwen3:4b` |
 
 ## Public demo
 

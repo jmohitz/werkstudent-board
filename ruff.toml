@@ -1,0 +1,7 @@
+line-length = 130
+target-version = "py312"
+extend-exclude = ["**/.venv", "**/.agents", "**/.claude", "analytics"]
+
+[lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]  # long lines are fine where they keep a statement readable

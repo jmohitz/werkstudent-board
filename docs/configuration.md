@@ -23,8 +23,11 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `sites` | JobSpy boards: `indeed`, `linkedin`, `glassdoor` |
 | `hours_old` | only postings from the last N hours (26 = daily run with some slack). `main.py --hours-old` overrides it for one run |
 | `linkedin_hours_old` | LinkedIn only: look back this many hours instead (72), so postings missed while LinkedIn was rate-limiting are picked up by a later run. Never shorter than `hours_old` |
+| `linkedin_searches` | LinkedIn only: search just these terms (26 of the 110); every other site still searches all of them. Leave it out to search every term on LinkedIn |
 | `results_per_search` | results per term per JobSpy site |
 | `linkedin_fetch_description` | fetch full LinkedIn descriptions (slower, much better classification) |
+| `linkedin_details_after_scan` | read LinkedIn job pages after all searches instead of during them, and only for new jobs no other source had, so pages don't use up the rate limit before the searches are done |
+| `linkedin_detail_max_pauses` | stop reading job pages after more than this many rate-limit pauses (3); the next run finds those jobs again |
 | `jooble_max_requests` | Jooble API calls per run (20); the free key has 500 in total |
 | `extra_sites` | `arbeitnow`, `jooble` (needs `JOOBLE_API_KEY`), `stepstone`, `xing`, `jobware`, `fraunhofer` |
 | `html_board_max_jobs` | new postings fetched per term per HTML board (35); known postings are skipped before fetching |
@@ -60,7 +63,7 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `drop_seniority` | `mid`, `senior` |
 | `drop_fields` | `other` (non-technical) |
 | mandatory internships | dropped when the title says so (`MANDATORY_TITLE` in `main.py`) or the LLM labels `internship_type` as `mandatory_only` from the posting; voluntary and unclear ones stay |
-| `expire_days` | delete jobs posted more than this many days ago (7) at the start of each run; tracked jobs are kept. Career-page jobs count from the day found, so an open role drops off and is found again |
+| `expire_days` | delete jobs posted more than this many days ago (7) at the start of each run; tracked jobs are kept. Career-page jobs stay while the company's feed still lists them, and expire this long after it last did |
 
 ### LLM
 
@@ -72,7 +75,7 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `gemini.spill_after_s` | if a model's next free slot is further away, use the next model |
 | `gemini.cooldown_s` | how long to skip a rate-limited or overloaded model |
 | `gemini.timeout_s`, `gemini.max_description_chars` | request timeout, description length sent |
-| `ollama.host`, `ollama.model` | local fallback (`qwen2.5:3b`) |
+| `ollama.host`, `ollama.model` | local fallback (`qwen3:4b`) |
 
 Free-tier limits measured on our key (Oct 2026): 3.8-flash 20 requests/day, 3.5-flash 5/min,
 3.5-flash-lite and 3.1-flash-lite 15/min, gemma-4-26b no limit hit at 30/min; embeddings
