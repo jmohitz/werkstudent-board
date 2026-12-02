@@ -8,7 +8,7 @@
   <style>
     .insights { max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 16px;
                 grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); }
-    .card { background: var(--panel); border: 1px solid var(--line); padding: 14px; min-width: 0; }
+    .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; min-width: 0; }
     .card h2 { font-size: 13px; margin: 0 0 4px; color: var(--link); }
     .card .dim { font-size: 12px; margin-bottom: 10px; }
     .bars { display: grid; grid-template-columns: minmax(0, 9em) 1fr auto; gap: 4px 8px;
@@ -32,8 +32,8 @@
 </head>
 <body>
   <header class="topbar">
-    <span class="brand">wsb<span class="dim">:</span> <span class="path">~/insights</span></span>
-    <a class="toplink" href="/">← board</a>
+    <span class="brand">Werkstudent Board <span class="dim">· Insights</span></span>
+    <a class="toplink" href="/">← Back to jobs</a>
   </header>
   <div id="error"></div>
   <main class="insights" id="main"></main>

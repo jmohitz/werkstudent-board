@@ -70,6 +70,12 @@ RULES = [
     ("internship", r"\b(praktik\w*|pflichtpraktikum|intern|internship|praxissemester)\b"),
 ]
 STUDENT_CATEGORIES = {"working_student", "internship", "thesis"}
+# Staff positions the prompt calls "other", which small models still label as student roles: PhD and
+# postdoc posts, research staff (wissenschaftliche Mitarbeiter), and trained-profession jobs. Only applied
+# when the title has no student keyword ("Werkstudent ... Doktorand" stays a student role).
+NOT_STUDENT_TITLE = re.compile(
+    r"\b(ph\.?d|doktorand\w*|doctoral|post-?doc\w*|promotion\w*|research (associate|scientist)|"
+    r"wissenschaftlich\w*\W*\w*\s+mitarbeiter\w*|fachinformatiker\w*)", re.I)
 
 
 def keyword_hint(title: str) -> str | None:
@@ -249,6 +255,8 @@ class Classifier:
         out = label.model_dump()
         out["stack"] = out["stack"][:8]
         out["classified_by"] = source
+        if not hint and NOT_STUDENT_TITLE.search(title):
+            out["category"] = "other"
         # A clear title keyword beats a confused model: "Werkstudent ..." is a student role, entry level
         if hint and (out["category"] in ("full_time", "other") or out["seniority"] in ("mid", "senior")):
             out["category"], out["seniority"] = hint, "entry"

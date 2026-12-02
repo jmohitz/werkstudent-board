@@ -68,20 +68,29 @@ async function api(path, opts = {}) {
 
 // ---------- job list ----------
 
-function matchBadge(m) {
+// The match % compares skills only; this flags jobs that ask for more German than the CV states.
+function germanGap(j) {
+  const level = state.resume?.profile?.german_level;
+  return j.german_required === true && ["none", "A1", "A2", "B1"].includes(level);
+}
+
+function matchBadge(m, j) {
   if (m === null || m === undefined) return "";
   const cls = m >= 75 ? "hi" : m >= 45 ? "mid" : "lo";
-  return `<span class="match ${cls}" title="Match with your resume">${m}%</span>`;
+  const warn = j && germanGap(j)
+    ? `<span class="warn" title="This job requires good German; your CV says ${esc(state.resume.profile.german_level)}">⚠ German</span>`
+    : "";
+  return `<span class="match ${cls}" title="Skills match with your CV">${m}%</span>${warn}`;
 }
 
 function tags(j) {
   const cat = CAT[j.category];
-  const lang = j.german_required === null
-    ? '<span class="tag dim" title="language requirement unclear">[DE?]</span>'
-    : j.german_required ? '<span class="tag de">[DE]</span>' : '<span class="tag en">[EN]</span>';
-  const field = j.field && j.field !== "other" ? `<span class="tag">[${esc(FIELD[j.field] ?? j.field)}]</span>` : "";
-  const mode = j.work_mode && j.work_mode !== "unclear" ? `<span class="tag mode">[${esc(MODE[j.work_mode])}]</span>` : "";
-  return `${cat ? `<span class="tag">[${cat.code}]</span>` : ""}${field}${lang}${mode}`;
+  const lang = j.german_required === null ? "" : j.german_required
+    ? '<span class="pill de" title="German required">German</span>'
+    : '<span class="pill en" title="English is enough">English</span>';
+  const field = j.field && j.field !== "other" ? `<span class="pill">${esc(FIELD[j.field] ?? j.field)}</span>` : "";
+  const mode = j.work_mode === "remote" || j.work_mode === "hybrid" ? `<span class="pill">${esc(MODE[j.work_mode])}</span>` : "";
+  return `${cat ? `<span class="pill cat ${j.category}">${cat.label}</span>` : ""}${field}${lang}${mode}`;
 }
 
 function stackChips(stack, n = 6) {
@@ -97,25 +106,23 @@ function statusSelect(j) {
 
 function jobRow(j) {
   const place = j.city || j.location || "";
-  const hours = j.hours_per_week ? ` · ${j.hours_per_week}h/wk` : "";
-  const stack = stackChips(j.stack);
-  const detail = j.summary || stack
-    ? `<div class="row detail"><span>${j.summary ? `<span class="dim">${esc(j.summary)}</span> ` : ""}${stack}</span></div>`
-    : "";
+  const meta = [esc(j.company || "—"), esc(place), j.hours_per_week ? `${j.hours_per_week} h/week` : "", ago(j.posted)]
+    .filter(Boolean).join('<span class="sep">·</span>');
   return `
     <li class="job" data-id="${j.id}">
-      <div class="row">
-        <span><a class="title" href="#job-${j.id}" data-open="${j.id}">${esc(j.title)}</a>
-          <a class="ext" data-click="${j.id}" href="${esc(j.job_url)}" target="_blank" rel="noopener noreferrer" title="Open the posting">↗</a></span>
-        <span>${matchBadge(j.match)} <span class="dim">${ago(j.posted)}</span></span>
+      <div class="job-main">
+        <div class="job-top">
+          <a class="title" href="#job-${j.id}" data-open="${j.id}">${esc(j.title)}</a>
+          ${matchBadge(j.match, j)}
+        </div>
+        <div class="meta">${meta}</div>
+        <div class="pills">${tags(j)}</div>
+        ${j.summary ? `<p class="summary">${esc(j.summary)}</p>` : ""}
       </div>
-      <div class="row">
-        <span>${tags(j)}
-          <span class="company">${esc(j.company || "—")}</span>
-          <span class="dim">· ${esc(place)}${hours} · ${esc(j.site || "")}</span></span>
-        <span>${statusSelect(j)}</span>
+      <div class="job-side">
+        ${statusSelect(j)}
+        <a class="ext" data-click="${j.id}" href="${esc(j.job_url)}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>
       </div>
-      ${detail}
     </li>`;
 }
 
@@ -132,7 +139,7 @@ async function loadJobs(append = false) {
     if (append) list.insertAdjacentHTML("beforeend", html);
     else list.innerHTML = html || '<li class="empty">No jobs match these filters.</li>';
     state.offset += jobs.length;
-    $("count").textContent = `${total} found`;
+    $("count").textContent = `${total.toLocaleString()} jobs`;
     $("more").hidden = state.offset >= total;
   } catch (e) {
     $("jobs").innerHTML = `<li class="error">Could not load jobs (${esc(e.message)}). Is the API and database running?</li>`;
@@ -157,11 +164,11 @@ async function loadStats() {
     const tracked = Object.values(s.by_status).reduce((a, b) => a + b, 0);
     renderList("status", [["", "All jobs", s.total], ["tracked", "All tracked", tracked],
       ...Object.entries(STATUS).map(([k, l]) => [k, l, s.by_status[k] || 0])]);
-    renderList("category", [["", "> All", s.total],
-      ...s.by_category.map((c) => [c.key, `[${CAT[c.key]?.code ?? "?"}] ${CAT[c.key]?.label ?? c.key}`, c.n])]);
+    renderList("category", [["", "All types", s.total],
+      ...s.by_category.map((c) => [c.key, CAT[c.key]?.label ?? c.key, c.n])]);
     renderList("posted", [["", "Any time", s.total], ...POSTED.map(([k, l]) => [k, l, s.by_posted[k]])]);
     renderList("region", [["", "All of Germany", s.total],
-      ...s.by_region.filter((r) => r.n || r.key === state.region).map((r) => [r.key, r.label, r.n])]);
+      ...(s.by_region ?? []).filter((r) => r.n || r.key === state.region).map((r) => [r.key, r.label, r.n])]);
     renderList("field", [["", "All fields", s.total], ...s.by_field.map((f) => [f.key, FIELD[f.key] ?? f.key, f.n])]);
     renderList("site", [["", "All sources", s.total], ...s.by_site.map((x) => [x.key, SITE[x.key] ?? x.key, x.n])]);
     renderList("work_mode", [["", "Any", s.total], ...s.by_work_mode.map((m) => [m.key, MODE[m.key] ?? m.key, m.n])]);
@@ -302,7 +309,7 @@ function renderJob(j) {
       <span class="dim">· ${esc(j.city || j.location || "")}${j.hours_per_week ? ` · ${j.hours_per_week}h/wk` : ""} · ${esc(j.site || "")} · ${ago(j.posted)}</span></div>
     <div class="d-actions">
       <a class="btn primary" data-click="${j.id}" href="${esc(j.job_url_direct || j.job_url)}" target="_blank" rel="noopener noreferrer">Open posting ↗</a>
-      ${statusSelect(j)} ${matchBadge(j.match)}
+      ${statusSelect(j)} ${matchBadge(j.match, j)}
     </div>
     ${j.summary ? `<p class="d-summary">${esc(j.summary)}</p>` : ""}
     ${j.stack?.length ? `<div class="chips">${stackChips(j.stack, 12)}</div>` : ""}
@@ -424,7 +431,7 @@ async function openChat() {
   $("chat-input").focus();
   try {
     const c = await api("/api/chat/context");
-    $("chat-context").textContent = `~/ask · ${c.jobs} jobs · ${c.opened} opened${c.resume ? "" : " · no resume"}`;
+    $("chat-context").textContent = `Ask AI · ${c.jobs} jobs · ${c.opened} opened${c.resume ? "" : " · no resume"}`;
   } catch { /* the header is only informational */ }
 }
 
@@ -492,9 +499,6 @@ document.querySelector(".sidebar").addEventListener("click", (e) => {
   const key = btn.dataset.key;
   state[key] = btn.dataset.value;
   document.querySelectorAll(`#${key} button`).forEach((b) => b.setAttribute("aria-pressed", b === btn));
-  if (key === "category") {
-    $("path").textContent = state.category ? `~/${CAT[state.category]?.label.toLowerCase() ?? state.category}` : "~/all jobs";
-  }
   loadJobs();
 });
 
@@ -539,8 +543,5 @@ $("q").addEventListener("input", (e) => {
 
 $("more").addEventListener("click", () => loadJobs(true));
 
-loadConfig().then(loadResume).then(() => {
-  if (state.resume) setSort("match");
-  loadJobs();
-});
+loadConfig().then(loadResume).then(() => loadJobs());  // newest first; "Best match" is one click away
 loadStats();

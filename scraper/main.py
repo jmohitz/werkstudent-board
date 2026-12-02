@@ -142,9 +142,10 @@ class Run:
             "seniority": df["seniority"].isin(cfg.get("drop_seniority", [])),
             # non-tech roles; keyword-fallback rows have no real field, so don't judge them by it
             "field": df["field"].isin(cfg.get("drop_fields", [])) & (df["classified_by"] != "keyword"),
-            # only internships a degree requires; voluntary or unclear ones stay
-            "mandatory": (df["category"] == "internship") & (
-                (df["internship_type"] == "mandatory_only") | df["title"].str.contains(MANDATORY_TITLE, na=False)),
+            # only internships a degree requires; voluntary or unclear ones stay. The title rule applies
+            # whatever the category, since a model sometimes calls a Pflichtpraktikum a working-student job.
+            "mandatory": df["title"].str.contains(MANDATORY_TITLE, na=False)
+            | ((df["category"] == "internship") & (df["internship_type"] == "mandatory_only")),
         }
 
     def process(self, term: str, df: pd.DataFrame) -> int:
