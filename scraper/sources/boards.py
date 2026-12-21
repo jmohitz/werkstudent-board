@@ -12,7 +12,7 @@ from urllib.parse import quote_plus
 import pandas as pd
 import requests
 
-from .common import get, iso_date, job, json_ld_job, microdata_job, slug, text
+from .common import WEB_HEADERS, get, iso_date, job, json_ld_job, microdata_job, slug, text
 
 logger = logging.getLogger("scrape")
 
@@ -53,16 +53,34 @@ def arbeitsagentur(cfg: dict, term: str, skip_urls=frozenset()) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+_stepstone_paused_until = 0.0  # StepStone showed its bot check: wait until then
+_stepstone_checks = 0          # bot checks this run
+
+
 def stepstone(cfg: dict, term: str, skip_urls=frozenset()) -> pd.DataFrame:
     """StepStone's search page carries its results as JSON (title, company, location, date,
     snippet). Posting pages time out for scripts, so only search pages are read. The next page
     is read only while a page is full and mostly new (results are newest first)."""
+    global _stepstone_paused_until, _stepstone_checks
+    if time.monotonic() < _stepstone_paused_until or _stepstone_checks >= cfg.get("stepstone_max_checks", 3):
+        return pd.DataFrame()
     marker = 'window.__PRELOADED_STATE__["app-unifiedResultlist"] ='
     items = []
     for page in range(1, cfg.get("stepstone_max_pages", 3) + 1):
         if page > 1:
             time.sleep(2)
         r = get(f"https://www.stepstone.de/jobs/{slug(term)}", params={"page": page} if page > 1 else None)
+        if "<title>Challenge Validation" in r.text:
+            # its bot check: not something to get around. StepStone is left alone for a while and asked
+            # again later in the run; after `stepstone_max_checks` checks it is left alone for the whole run.
+            _stepstone_checks += 1
+            pause_min = cfg.get("stepstone_pause_min", 30)
+            _stepstone_paused_until = time.monotonic() + pause_min * 60
+            if _stepstone_checks >= cfg.get("stepstone_max_checks", 3):
+                logger.warning("[stepstone] answered with its bot check again; skipping StepStone for the rest of this run")
+            else:
+                logger.warning(f"[stepstone] answered with its bot check; asking again in {pause_min} min")
+            break
         if marker not in r.text:
             logger.warning("[stepstone] result JSON not found; the page layout changed")
             break
@@ -140,10 +158,37 @@ def html_board(name: str, cfg: dict, term: str, skip_urls=frozenset()) -> pd.Dat
     return pd.DataFrame(rows)
 
 
+def meinpraktikum(cfg: dict, term: str, skip_urls=frozenset()) -> pd.DataFrame:
+    """meinpraktikum.de: internships, working-student jobs and theses only. Its website searches
+    through this public endpoint; results come by relevance, so only recent postings are kept."""
+    cutoff = pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=max(cfg["hours_old"], 24))
+    rows = []
+    for page in range(1, cfg.get("meinpraktikum_max_pages", 2) + 1):
+        r = requests.post("https://rest.meinpraktikum.de/api/v1/search/read/jobposting/search", timeout=30,
+                          json={"what": term, "page": page, "portal_type": "mp"},
+                          headers={**WEB_HEADERS, "Origin": "https://www.meinpraktikum.de"})
+        r.raise_for_status()
+        hits = [h["_source"] for h in r.json()["body"]["hits"]["hits"]]
+        for j in hits:
+            created = pd.to_datetime(j.get("createdAt"), utc=True, errors="coerce")
+            vacancy = (j.get("vacancies") or [{}])[0]
+            if j.get("is_stale") or pd.isna(created) or created < cutoff or not vacancy.get("slug"):
+                continue
+            rows.append(job(j.get("title"), j.get("companyDisplayName") or j.get("companyName"),
+                            ", ".join(j.get("vacancies_city") or [vacancy.get("city") or ""])[:200], "meinpraktikum",
+                            created.date().isoformat(), f"https://www.meinpraktikum.de/stellen/{vacancy['slug']}",
+                            text(j.get("description"))))
+        if len(hits) < 10:
+            break
+        time.sleep(1)
+    return pd.DataFrame(rows)
+
+
 # name -> function(cfg, term, skip_urls); used for the `extra_sites` that search per term
 PER_TERM = {
     "stepstone": stepstone,
     "jooble": jooble,
+    "meinpraktikum": meinpraktikum,
     **{name: (lambda cfg, term, skip_urls=frozenset(), name=name: html_board(name, cfg, term, skip_urls))
        for name in HTML_BOARDS},
 }

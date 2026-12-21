@@ -4,7 +4,7 @@ country_indeed: "germany"
 
 # JobSpy sites. indeed + linkedin are the most reliable for Germany.
 # You can also try "glassdoor" and "google" (google uses google_search_term internally).
-sites: ["indeed", "linkedin", "glassdoor"]   # LinkedIn was off Nov 12-14 to let its rate limit (429) reset
+sites: ["indeed", "glassdoor"]   # LinkedIn off since Dec 7: it kept answering 429 and added ~5% of jobs. Add "linkedin" back to turn it on
 
 hours_old: 26              # a bit more than 24h so a late run doesn't miss anything
 linkedin_hours_old: 72     # LinkedIn only: longer, so postings missed while it was blocking (429) are picked up later
@@ -16,7 +16,8 @@ linkedin_detail_max_pauses: 3      # then stop reading pages; the next run finds
 # are best-effort HTML scraping.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
 extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
-              "germantechjobs", "wearedevelopers", "maxplanck", "workingstudentjobs"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
+              "germantechjobs", "wearedevelopers", "maxplanck", "workingstudentjobs",
+              "meinpraktikum", "praktikumsinfo", "stellenwerk"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
 # Read once per run. adzuna (not in extra_sites yet): needs ADZUNA_APP_ID and ADZUNA_APP_KEY; the free key has only
 # 25 calls in total and this list uses one call per term, so add it after upgrading the plan
 adzuna_searches: ["Werkstudent Informatik", "Werkstudent Software", "Werkstudent Data", "Praktikum Informatik", "Masterarbeit Informatik", "Abschlussarbeit Informatik"]
@@ -28,7 +29,18 @@ workingstudentjobs_fields: ["tech", "engineering"]   # workingstudentjobs.de: ke
 workingstudentjobs_max_pages: 3                      # 300 jobs per page per field
 jooble_max_requests: 20   # the free Jooble key has 500 requests in total; this many per run (first terms)
 html_board_max_jobs: 35    # new postings fetched per term per HTML board (known ones are skipped first)
-stepstone_max_pages: 3     # StepStone reads the next page only while a page is full and mostly new
+stepstone_max_pages: 1     # StepStone: 1 page per term since its bot check started (Dec 8); was 3
+stepstone_pause_min: 30    # after its bot check, StepStone is asked again this many minutes later
+stepstone_max_checks: 3
+meinpraktikum_max_pages: 2  # meinpraktikum.de search pages per term (10 jobs each, by relevance; only recent ones kept)
+praktikumsinfo_max_pages: 3 # praktikum.info IT internships, newest first (20 per page)
+# stellenwerk.de: student jobs, one portal per university city (10 newest jobs each per run)
+stellenwerk_cities: [aachen, augsburg, bamberg, berlin, bielefeld, bochum, bonn-rhein-sieg, braunschweig, bremen,
+                     chemnitz, darmstadt, dortmund, dresden, duesseldorf, duisburg-essen, erlangen-nuernberg,
+                     frankfurt-am-main, giessen, goettingen, halle, hamburg, hannover, heidelberg, ingolstadt, jena,
+                     kaiserslautern, kassel, kiel, koeln, leipzig, luebeck, magdeburg, mainz, mannheim, muenchen,
+                     muenster, oldenburg, osnabrueck, paderborn, potsdam, regensburg, rostock, saarbruecken,
+                     stuttgart, ulm, wiesbaden, wuerzburg, wuppertal]    # after this many bot checks in a run, StepStone is left alone until the next run
 google: false             # Google Jobs via JobSpy: returned "no job data" for every term (Nov 2026)
 arbeitsagentur:            # Bundesagentur fuer Arbeit Jobsuche API
   enabled: true
@@ -195,6 +207,18 @@ company_boards:
   - {company: "Tanso Technologies GmbH", ats: personio, slug: tanso}  # [1]
   - {company: "Wandelbots GmbH", ats: personio, slug: wandelbots}     # [1]
   - {company: "Zattoo", ats: greenhouse, slug: zattoo}                # [1]
+  # Big employers on Workday (slug "tenant.wdN/site" from https://tenant.wdN.myworkdayjobs.com/site)
+  - {company: "Airbus", ats: workday, slug: ag.wd3/Airbus}
+  - {company: "KION Group", ats: workday, slug: kiongroup.wd3/KIONGroup}
+  - {company: "Mercedes-Benz Tech Innovation", ats: workday, slug: mercedesbenztechinnovation.wd3/MBTI_JOBPORTAL}
+  - {company: "Rolls-Royce Power Systems", ats: workday, slug: rollsroyce.wd3/rrpowersystemsearlycareer}
+  # ...and on SAP SuccessFactors (slug = the career site's host)
+  - {company: "BMW Group", ats: successfactors, slug: jobs.bmwgroup.com}
+  - {company: "Volkswagen Group", ats: successfactors, slug: jobs.volkswagen-group.com}
+  - {company: "HENSOLDT", ats: successfactors, slug: jobs.hensoldt.net}
+  - {company: "ZF", ats: successfactors, slug: jobs.zf.com}
+  - {company: "Everllence", ats: successfactors, slug: jobs.everllence.com}
+  - {company: "enviaM", ats: successfactors, slug: jobs.enviam-gruppe.de}
 berlinstartupjobs: true    # official RSS feed (engineering); mostly full-time roles
 
 # Each bucket is a hint only; the LLM decides the final category.
@@ -235,6 +259,14 @@ searches:
     - "Working Student Backend"
     - "Working Student Frontend"
     - "Working Student Full Stack"
+    - "Working Student Java"
+    - "Working Student C++"
+    - "Working Student .NET"
+    - "Werkstudent Mobile Entwicklung"
+    - "Werkstudent React TypeScript"
+    - "Werkstudent Go Rust"
+    - "Werkstudent Kotlin"
+    - "Werkstudent QA Software Testing"
     # --- data ---
     - "Werkstudent Data Science"
     - "Werkstudent Data Analytics"
@@ -262,6 +294,7 @@ searches:
     - "Werkstudent Cybersecurity"
     - "Working Student DevOps"
     - "Working Student Cybersecurity"
+    - "Werkstudent Linux Kubernetes"
   internship:
     # --- original terms ---
     - "Praktikum Data Science"
@@ -284,6 +317,11 @@ searches:
     - "Praktikum Wirtschaftsinformatik"
     - "Internship Backend"
     - "Internship Frontend"
+    - "Praktikum C++"
+    - "Praktikum C# .NET"
+    - "Praktikum Full Stack"
+    - "Internship Full Stack"
+    - "Internship Java"
     # --- data ---
     - "Praktikum Data Engineering"
     - "Praktikum Data Analytics"
@@ -328,6 +366,7 @@ searches:
     - "Abschlussarbeit Machine Learning"
     - "Abschlussarbeit Data Science"
     - "Abschlussarbeit Softwareentwicklung"
+    - "Bachelorarbeit Data Science"
 
 # Hard rules, checked on the TITLE before the LLM runs (case-insensitive regex). Matches are
 # rejected without an LLM call, which also saves time. Keep patterns specific.

@@ -5,6 +5,9 @@ Notable changes, newest first. The format follows [Keep a Changelog](https://kee
 ## [Unreleased]
 
 ### Added
+- New sources: meinpraktikum.de, praktikum.info and stellenwerk.de, and company career pages on Workday
+  and SAP SuccessFactors (Airbus, BMW, Volkswagen, Deutsche Bank, NVIDIA and others).
+- GermanTechJobs jobs are checked before saving: the feed keeps jobs whose page is gone.
 - Region filter on the board: jobs by German state (NRW, Berlin, Bavaria, ...), from the location text.
 - Career-page jobs stay on the board while the company still lists them (`last_listed`, migration 006).
 - LinkedIn job pages are read after all searches (`linkedin_details_after_scan`), and only for jobs no
@@ -13,6 +16,8 @@ Notable changes, newest first. The format follows [Keep a Changelog](https://kee
 - MIT license, contributing guide, security policy, issue and pull request templates.
 
 ### Changed
+- LinkedIn is off by default: it answered almost every run with 429. StepStone is paused, not hammered, when
+  it shows its bot check, and reads one page per term.
 - The scraper's sources moved out of one large `scrape.py` into the `scraper/sources/` package, one
   module per kind of source; `main.py` is split into steps.
 - LinkedIn searches only the terms in `linkedin_searches`.

@@ -31,7 +31,11 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | `jooble_max_requests` | Jooble API calls per run (20); the free key has 500 in total |
 | `extra_sites` | `arbeitnow`, `jooble` (needs `JOOBLE_API_KEY`), `stepstone`, `xing`, `jobware`, `fraunhofer` |
 | `html_board_max_jobs` | new postings fetched per term per HTML board (35); known postings are skipped before fetching |
-| `stepstone_max_pages` | StepStone reads the next page only while a page is full and mostly new (3) |
+| `stepstone_max_pages` | StepStone reads the next page only while a page is full and mostly new (1) |
+| `stepstone_pause_min`, `stepstone_max_checks` | after StepStone's bot check, wait this long before asking again; after this many checks, skip it for the run (30, 3) |
+| `meinpraktikum_max_pages` | meinpraktikum.de search pages per term, 10 jobs each (2) |
+| `praktikumsinfo_max_pages`, `praktikumsinfo_fields` | praktikum.info list pages to read, and which fields (IT fields) |
+| `stellenwerk_cities` | stellenwerk.de city portals to read |
 | `google` | Google Jobs via JobSpy |
 | `sleep_between_searches` | default seconds between two searches on the same site (sources run in parallel within a term) |
 | `site_gap_s` | per-site override of that gap, e.g. `jobspy: 10` |

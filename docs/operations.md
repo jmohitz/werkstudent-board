@@ -95,6 +95,8 @@ Enabling billing on the key removes most of this; raise `gemini.rpm` accordingly
 | Frontend changes don't show | hard-reload once (Cmd+Shift+R); the server now sends `no-cache` |
 | Names like `KÃ¶ster` | encoding from pages without a charset; fixed in the scraper, old rows were repaired |
 | `[stepstone] result JSON not found` | StepStone changed its search page layout; `stepstone()` in `scraper/sources/boards.py` needs the new marker |
+| `[stepstone] answered with its bot check` | StepStone is blocking scripts for now. It is asked again later in the run; nothing to fix, and its bot check is not to be worked around |
+| `[company_boards] skipped: X (HTTPError)` | that company's career page address changed or is gone; fix or remove its `company_boards` entry |
 | `[jooble] no results` for every term after the first 20 | expected: `jooble_max_requests` per run is used up (the free key has 500 in total) |
 | Insights page: "Run `dbt build` ... first" | the marts don't exist yet; run `dbt build` in `analytics/` |
 | Ollama hangs | output is capped (`num_predict`) and timed out; if it still stalls, `ollama stop qwen3:4b` |

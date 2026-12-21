@@ -25,6 +25,8 @@ ONCE_PER_RUN = {
     "maxplanck": ("boards", "Max Planck feed", feeds.maxplanck),
     "efinancialcareers": ("boards", "eFinancialCareers", feeds.efinancialcareers),
     "workingstudentjobs": ("boards", "workingstudentjobs.de", feeds.workingstudentjobs),
+    "praktikumsinfo": ("boards", "praktikum.info", feeds.praktikumsinfo),
+    "stellenwerk": ("boards", "stellenwerk.de", feeds.stellenwerk),
 }
 
 

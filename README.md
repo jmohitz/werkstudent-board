@@ -29,9 +29,10 @@ LLM describe every posting, keeps only the student roles in tech, and lets you r
 
 ## Features
 
-- **Many sources, one list.** About 140 searches a day across LinkedIn, Indeed, Glassdoor, StepStone, XING,
-  Jobware, the Arbeitsagentur, workingstudentjobs.de, Arbeitnow, GermanTechJobs, WeAreDevelopers, Jooble,
-  Fraunhofer and Max Planck, plus 80+ company career pages (Greenhouse, Ashby, Lever, Personio, SmartRecruiters).
+- **Many sources, one list.** About 140 searches a day across Indeed, Glassdoor, StepStone, XING, Jobware,
+  the Arbeitsagentur, meinpraktikum.de, praktikum.info, stellenwerk.de, workingstudentjobs.de, Arbeitnow,
+  GermanTechJobs, WeAreDevelopers, Jooble, Fraunhofer and Max Planck (LinkedIn optional), plus 90+ company
+  career pages (Greenhouse, Ashby, Lever, Personio, SmartRecruiters, Workday, SAP SuccessFactors).
 - **Only what fits.** Gemini (with local Ollama as fallback) labels each posting with its job type, field,
   seniority, German requirement, work mode, hours and tech stack. Full-time, senior, non-technical and
   mandatory-only internship roles are dropped.

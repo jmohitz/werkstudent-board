@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 import pandas as pd
 import requests
 
-from .common import STUDENT_TITLE, get, job, text, xml_tag
+from .common import STUDENT_TITLE, get, job, json_ld_job, text, xml_tag
 
 logger = logging.getLogger("scrape")
 
@@ -68,9 +68,84 @@ def germantechjobs(cfg: dict, skip_urls=frozenset()) -> pd.DataFrame:
     rows = []
     for item in re.findall(r"<job .*?</job>", r.text, re.S):
         title, url = xml_tag(item, "title"), xml_tag(item, "url")
-        if _wanted(title, url, skip_urls):
+        if _wanted(title, url, skip_urls) and _germantechjobs_live(url):
             rows.append(job(title, xml_tag(item, "company"), xml_tag(item, "city"), "germantechjobs", None,
                             url, text(xml_tag(item, "description"))))
+    return pd.DataFrame(rows)
+
+
+def _germantechjobs_live(url: str) -> bool:
+    """The feed keeps jobs whose page was taken down; such a page redirects to a category list."""
+    try:
+        return get(url, timeout=20).url.rstrip("/") == url.rstrip("/")
+    except requests.RequestException:
+        return False
+
+
+def praktikumsinfo(cfg: dict, skip_urls=frozenset()) -> pd.DataFrame:
+    """praktikum.info: newest internships in the IT fields. The list has no details, so each new
+    job's page is read for its JobPosting data."""
+    fields = cfg.get("praktikumsinfo_fields", ["it", "softwareentwicklung", "datenbanken", "webentwicklung",
+                                               "wirtschaftsinformatik", "systemadministration", "mobile-development"])
+    cutoff = _cutoff(cfg).date().isoformat()
+    rows = []
+    for page in range(1, cfg.get("praktikumsinfo_max_pages", 3) + 1):
+        r = get("https://www.praktikum.info/stellenangebote", params={"fields[]": fields, "page": page})
+        paths = list(dict.fromkeys(re.findall(r'href="(/stellenangebote/\d+-[^"?#]+)"', r.text)))
+        new = [f"https://www.praktikum.info{p}" for p in paths if f"https://www.praktikum.info{p}" not in skip_urls]
+        for url in new:
+            time.sleep(1)
+            d = json_ld_job(get(url).text)
+            if not d or (d.get("datePosted") or "9999") < cutoff:
+                continue
+            places = d.get("jobLocation") or []
+            places = places if isinstance(places, list) else [places]
+            where = ", ".join(((p.get("address") or {}).get("addressLocality") or "") for p in places)
+            rows.append(job(text(d.get("title")), text((d.get("hiringOrganization") or {}).get("name")), where, "praktikumsinfo",
+                            d.get("datePosted"), url, text(d.get("description"))))
+        if len(paths) < 20 or len(new) < len(paths) / 2:
+            break  # newest first: a page of mostly known jobs means the rest are known too
+        time.sleep(1)
+    return pd.DataFrame(rows)
+
+
+def _devalue(nodes: list, i: int):
+    """SvelteKit's __data.json packs values as indexes into one list; this unpacks one."""
+    if i < 0:
+        return None
+    v = nodes[i]
+    if isinstance(v, dict):
+        return {k: _devalue(nodes, j) for k, j in v.items()}
+    if isinstance(v, list):
+        return v[1] if v and v[0] == "Date" else [_devalue(nodes, j) for j in v]
+    return v
+
+
+def stellenwerk(cfg: dict, skip_urls=frozenset()) -> pd.DataFrame:
+    """stellenwerk.de: student jobs run with universities, one portal per city. Each portal's page
+    data lists its 10 newest jobs, which is about a day's worth."""
+    cutoff = _cutoff(cfg, utc=True)
+    rows = []
+    for city in cfg.get("stellenwerk_cities", []):
+        try:
+            data = get(f"https://www.stellenwerk.de/{city}/__data.json").json()
+        except requests.RequestException as e:
+            logger.warning(f"[stellenwerk] {city}: {e.__class__.__name__}")
+            continue
+        for node in data.get("nodes") or []:
+            nodes = (node or {}).get("data")
+            if not nodes or not isinstance(nodes[0], dict) or "jobs" not in nodes[0]:
+                continue
+            for j in _devalue(nodes, 0)["jobs"] or []:
+                url = f"https://www.stellenwerk.de/{city}/{j.get('slug')}"
+                released = pd.to_datetime(j.get("releasedAt"), utc=True, errors="coerce")
+                if not _wanted(j.get("title"), url, skip_urls) or pd.isna(released) or released < cutoff:
+                    continue
+                places = j.get("placeOfEmployment") or {}
+                where = ", ".join(p.get("city") or "" for p in places.values()) if isinstance(places, dict) else city
+                rows.append(job(j.get("title"), (j.get("companyProfile") or {}).get("name") or j.get("companyName"),
+                                where or city, "stellenwerk", released.date().isoformat(), url, text(j.get("description"))))
+        time.sleep(1)
     return pd.DataFrame(rows)
 
 

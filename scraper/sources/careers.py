@@ -77,7 +77,81 @@ def smartrecruiters(slug, skip_urls):
         yield j["name"], where, url, " ".join((sections.get(k) or {}).get("text", "") for k in ("jobDescription", "qualifications"))
 
 
-ATS = {"smartrecruiters": smartrecruiters, "greenhouse": greenhouse, "ashby": ashby, "lever": lever, "personio": personio}
+STUDENT_QUERIES = ("werkstudent", "working student", "praktikum", "internship", "abschlussarbeit", "masterarbeit", "thesis")
+
+
+def _workday_post(url: str, body: dict) -> dict:
+    """Workday answers bursts with 429: wait and ask again, a few times."""
+    for wait in (10, 30, 60, None):
+        r = requests.post(url, json=body, timeout=TIMEOUT, headers={"Accept": "application/json"})
+        if r.status_code != 429 or wait is None:
+            r.raise_for_status()
+            return r.json()
+        time.sleep(wait)
+
+
+def _workday_get(url: str) -> dict:
+    for wait in (10, 30, 60, None):
+        r = requests.get(url, timeout=TIMEOUT, headers={"Accept": "application/json"})
+        if r.status_code != 429 or wait is None:
+            r.raise_for_status()
+            return r.json()
+        time.sleep(wait)
+
+
+def workday(slug, skip_urls):
+    """Workday career sites (slug "tenant.wdN/site", from the site's address
+    https://tenant.wdN.myworkdayjobs.com/site). Their public job search is searched for student
+    roles; the description and country need one more request per job, so only for new jobs."""
+    host, site = slug.split("/", 1)
+    tenant = host.split(".")[0]
+    api = f"https://{host}.myworkdayjobs.com/wday/cxs/{tenant}/{site}"
+    found = {}
+    for q in ("werkstudent", "working student", "praktikum", "internship", "thesis"):
+        for offset in (0, 20, 40):
+            page = _workday_post(f"{api}/jobs", {"appliedFacets": {}, "limit": 20, "offset": offset, "searchText": q})
+            posts = page.get("jobPostings") or []
+            found.update((p["externalPath"], p) for p in posts if p.get("externalPath"))
+            time.sleep(1.5)
+            if len(posts) < 20:
+                break
+    for path, p in found.items():
+        if not STUDENT_TITLE.search(p.get("title") or ""):
+            continue
+        url = f"https://{host}.myworkdayjobs.com/{site}{path}"
+        listed = p.get("locationsText") or ""
+        if listed and not GERMANY.search(listed) and "Locations" not in listed:
+            continue  # clearly abroad: not worth a request
+        if url in skip_urls:
+            yield p["title"], p.get("locationsText") or "", url, ""
+            continue
+        time.sleep(1.5)
+        info = _workday_get(f"{api}{path}").get("jobPostingInfo") or {}
+        where = " ".join(x for x in (info.get("location") or p.get("locationsText") or "",
+                                     (info.get("country") or {}).get("descriptor", "")) if x)
+        yield p["title"], where, url, info.get("jobDescription") or ""
+
+
+def successfactors(slug, skip_urls):
+    """SAP SuccessFactors career sites (slug = the site's host, e.g. jobs.bmwgroup.com) publish an
+    RSS feed per search with the full description. Titles end in "(City, State, DE, zip)"."""
+    found = {}
+    for q in STUDENT_QUERIES:
+        r = requests.get(f"https://{slug}/services/rss/job/", params={"locale": "de_DE", "keywords": q},
+                         timeout=TIMEOUT, headers={"User-Agent": "Mozilla/5.0"})
+        r.raise_for_status()
+        for item in re.findall(r"<item>(.*?)</item>", r.text, re.S):
+            found.setdefault(xml_tag(item, "link"), item)
+        time.sleep(1)
+    for url, item in found.items():
+        title = xml_tag(item, "title")
+        m = re.search(r"\s*\(([^()]*)\)\s*$", title)
+        where = m[1] if m else ""
+        yield (title[:m.start()] if m else title), where, url, xml_tag(item, "description")
+
+
+ATS = {"smartrecruiters": smartrecruiters, "greenhouse": greenhouse, "ashby": ashby, "lever": lever, "personio": personio,
+       "workday": workday, "successfactors": successfactors}
 
 
 def company_boards(cfg: dict, skip_urls=frozenset()) -> pd.DataFrame:
