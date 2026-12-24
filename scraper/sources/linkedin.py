@@ -1,124 +1,172 @@
-"""LinkedIn through JobSpy: rate-limit guard and reading job pages after the scan.
+"""LinkedIn without a login, by two routes: its public search page (`web`, one request per term) and JobSpy
+(`jobspy`, several requests per term).
 
-LinkedIn answers too many requests with a 429. JobSpy only logs that, so `guard` listens to its
-logger: a blocked search, or 3 blocked job pages in a row, pauses LinkedIn for a while, and the terms
-affected are searched again at the end of the run (see main.py).
+One route is used until LinkedIn refuses it; then it rests for `linkedin_pause_min` and the other takes
+over, and the other way round. When both rest, LinkedIn is left alone until one may be asked again.
+
+Jobs are saved with what a search shows (no description). After all searches and a pause, main.py asks
+for the job pages of the most relevant new ones.
 """
 import logging
 import re
 import time
 
-from jobspy.linkedin import LinkedIn
-from jobspy.linkedin.constant import headers as LINKEDIN_HEADERS
-from jobspy.model import DescriptionFormat, ScraperInput
-from jobspy.util import RequestsRotating, create_session
+import pandas as pd
+import requests
+from jobspy import scrape_jobs
+
+from .common import STUDENT_TITLE, WEB_HEADERS, job, text, utf8
 
 logger = logging.getLogger("scrape")
 
+SEARCH_URL = "https://www.linkedin.com/jobs/search"
+# Job pages of these titles are read first
+RELEVANT_TITLE = re.compile(
+    r"data|daten|analytic|\b(ai|ki|ml|llm|nlp|bi|sql|python|java|devops|cloud)\b|machine learning|deep learning|"
+    r"k[uü]nstliche intelligenz|software|entwickl|developer|engineer|informatik|backend|frontend|full.?stack|security", re.I)
 
-def job_url(job_id: str) -> str:
-    return f"https://www.linkedin.com/jobs/view/{job_id}"
+ROUTES = ["web", "jobspy"]
+
+# State of this run
+_refusals = dict.fromkeys(ROUTES, 0)
+_paused_until = dict.fromkeys(ROUTES, 0.0)
+_current = None  # the route in use
+_last_request = 0.0
 
 
-class Guard(logging.Handler):
-    def __init__(self):
-        super().__init__()
-        self.pause_s = 300
-        self.detail_gap_s = 1.5
-        self.known = frozenset()  # job URLs not worth a request
-        self.term = None          # the search running now; None while only job pages are read
-        self.paused_until = 0.0
-        self.trips = 0            # how many pauses this run
-        self.strikes = 0          # blocked job pages in a row
-        self.failed = set()       # job pages that answered 429 (or were skipped during a pause)
-        self.retry = {}           # terms to search again, in order
+def paused(cfg: dict, route: str) -> bool:
+    return _refusals[route] >= cfg.get("linkedin_max_refusals", 2) or time.monotonic() < _paused_until[route]
 
-    @property
-    def paused(self) -> bool:
-        return time.monotonic() < self.paused_until
 
-    def configure(self, cfg: dict, term: str | None, known=frozenset()):
-        """Called before each LinkedIn search (or the page reading) with the settings from config.yaml."""
-        self.pause_s = cfg.get("linkedin_pause_s", self.pause_s)
-        self.detail_gap_s = cfg.get("linkedin_detail_gap_s", self.detail_gap_s)
-        self.known, self.term = known, term
-        self.failed.clear()
+def _refused(cfg: dict, route: str, why):
+    _refusals[route] += 1
+    minutes = cfg.get("linkedin_pause_min", 30)
+    _paused_until[route] = time.monotonic() + minutes * 60
+    logger.warning(f"[linkedin] refused a request by {route} ({why}); " + (
+        f"this route rests for {minutes} min" if _refusals[route] < cfg.get("linkedin_max_refusals", 2)
+        else "this route is not used again in this run"))
 
-    def blocked_term(self):
-        if self.term is not None:
-            self.retry[self.term] = True
+
+def _get(cfg: dict, url: str, **params) -> requests.Response | None:
+    """The page, or None if LinkedIn refuses: 429, its own 999, 403, or a redirect to its login wall."""
+    global _last_request
+    _last_request = time.monotonic()
+    r = utf8(requests.get(url, params=params, headers=WEB_HEADERS, timeout=30))
+    if r.status_code in (403, 429, 999) or re.search(r"linkedin\.com/(authwall|login|uas/|checkpoint)", r.url):
+        _refused(cfg, "web", r.status_code)
+        return None
+    return r
+
+
+class _BlockWatch(logging.Handler):
+    """JobSpy only logs a 429 and returns what it has so far."""
+    blocked = False
 
     def emit(self, record):
-        msg = record.getMessage()
-        if "status code 429" not in msg:
-            return
-        m = re.search(r"\bjob (\d+):", msg) or re.search(r"for job (\d+)$", msg)
-        self.blocked_term()
-        if m:
-            self.failed.add(job_url(m[1]))
-            self.strikes += 1
-        if not m or self.strikes >= 3:
-            self.trip()
-
-    def trip(self):
-        self.strikes = 0
-        if not self.paused:
-            self.trips += 1
-            self.paused_until = time.monotonic() + self.pause_s
-            logger.warning(f"LinkedIn rate limit: pausing it for {self.pause_s}s")
+        if "429" in record.getMessage():
+            self.blocked = True
 
 
-guard = Guard()
-for _name in ("jobspy.linkedin", "JobSpy:LinkedIn"):
-    logging.getLogger(_name).addHandler(guard)
+_watch = _BlockWatch()
+logging.getLogger("jobspy.linkedin").addHandler(_watch)
 
 
-# JobSpy requests every result's page, even for jobs we already know. This replaces its page fetch:
-# known jobs are skipped, the others get a gap between them, and nothing is sent during a pause.
-_jobspy_fetch_details = LinkedIn._fetch_details
+def parse_search(page: str) -> list[dict]:
+    """The jobs on a search page, without descriptions."""
+    rows = []
+    for card in re.split(r'(?=data-entity-urn="urn:li:jobPosting:)', page)[1:]:
+        def grab(pattern, card=card):
+            m = re.search(pattern, card, re.S)
+            return text(m[1]) if m else None
+
+        title = grab(r'base-search-card__title[^>]*>(.*?)</h3>')
+        if title:
+            rows.append(job(title, grab(r'base-search-card__subtitle[^>]*>(.*?)</h4>'),
+                            grab(r'job-search-card__location[^>]*>(.*?)</span>'), "linkedin",
+                            grab(r'<time[^>]*datetime="([^"]+)"'),
+                            f"https://www.linkedin.com/jobs/view/{grab(r'jobPosting:([0-9]+)')}", None))
+    return rows
 
 
-def _guarded_fetch_details(self, job_id: str) -> dict:
-    url = job_url(job_id)
-    if url in guard.known:
-        return {}
-    if guard.paused:
-        guard.failed.add(url)
-        guard.blocked_term()
-        return {}
-    time.sleep(guard.detail_gap_s)
-    details = _jobspy_fetch_details(self, job_id)
-    if url not in guard.failed:
-        guard.strikes = 0
-    return details
+def parse_description(page: str) -> str:
+    m = re.search(r'show-more-less-html__markup[^>]*>(.*?)</div>', page, re.S)
+    return text(m[1]) if m else ""
 
 
-LinkedIn._fetch_details = _guarded_fetch_details
+def _hours(cfg: dict) -> int:
+    return max(cfg.get("linkedin_hours_old") or 0, cfg["hours_old"])  # --hours-old can still widen it
 
 
-# ---------- job pages after the scan ----------
-def pages(cfg: dict, rows: list[dict]):
-    """For `linkedin_details_after_scan`: yields each job a search found, with the description from its
-    page. A refused page is left out, so a later run finds the job again. Waits out the guard's pauses
-    and stops once there were more than `linkedin_detail_max_pauses` of them."""
-    guard.configure(cfg, term=None)
-    scraper_input = ScraperInput(
-        site_name=["linkedin"],
-        country_indeed=cfg.get("country_indeed", "germany"),
-        description_format=DescriptionFormat.MARKDOWN,
-    )
-    client = LinkedIn()
-    client.scraper_input = scraper_input
-    client.session = create_session(RequestsRotating(None, clear_cookies=True),
-                                    scraper_input, LINKEDIN_HEADERS)
-    trips, limit = guard.trips, cfg.get("linkedin_detail_max_pauses", 3)
-    for i, row in enumerate(rows):
-        if guard.paused:
-            if guard.trips - trips > limit:
-                logger.warning(f"LinkedIn still rate-limited; {len(rows) - i} job pages left for the next run")
-                return
-            time.sleep(max(0.0, guard.paused_until - time.monotonic()))
-        url = row["job_url"]
-        details = client._fetch_details(url.rsplit("/", 1)[-1])
-        if url not in guard.failed:
-            yield {**row, "description": details.get("description")}
+def _search_web(cfg: dict, term: str) -> tuple[list[dict], bool]:
+    """(jobs, refused), up to 60 jobs from one search page."""
+    r = _get(cfg, SEARCH_URL, keywords=term, location=cfg["location"], f_TPR=f"r{_hours(cfg) * 3600}")
+    if r is None:
+        return [], True
+    r.raise_for_status()
+    return parse_search(r.text), False
+
+
+def _search_jobspy(cfg: dict, term: str) -> tuple[list[dict], bool]:
+    """(jobs, refused). When refused halfway, the jobs found until then are kept."""
+    global _last_request
+    _watch.blocked = False
+    df = scrape_jobs(site_name=["linkedin"], search_term=term, location=cfg["location"],
+                     results_wanted=cfg["results_per_search"], hours_old=_hours(cfg),
+                     country_indeed=cfg["country_indeed"], linkedin_fetch_description=False)
+    _last_request = time.monotonic()
+    if _watch.blocked:
+        _refused(cfg, "jobspy", 429)
+    rows = [job(j["title"], j.get("company"), j.get("location"), "linkedin", j.get("date_posted"), j["job_url"], None)
+            for j in df.to_dict("records")]
+    return rows, _watch.blocked
+
+
+def search(cfg: dict, term: str, skip_urls=frozenset()) -> pd.DataFrame:
+    """New jobs with a student title. Stays on the route that worked last; if it is refused, the other one
+    searches this term too."""
+    global _current
+    routes = cfg.get("linkedin_routes", ROUTES)
+    found = {}
+    for route in sorted(routes, key=lambda r: r != _current):
+        if paused(cfg, route):
+            continue
+        _current = route
+        rows, refused = {"web": _search_web, "jobspy": _search_jobspy}[route](cfg, term)
+        for j in rows:
+            found.setdefault(j["job_url"], j)
+        if not refused:
+            break
+    rows = [j for url, j in found.items() if url not in skip_urls and STUDENT_TITLE.search(str(j["title"]))]
+    if found:
+        logger.info(f"[linkedin] {len(found)} jobs by {_current}, {len(rows)} new with a student title")
+    return pd.DataFrame(rows)
+
+
+def with_descriptions(cfg: dict, rows: list[dict]):
+    """Yields the jobs whose page could be read, with its description: up to `linkedin_max_pages`, the most
+    relevant titles first, until LinkedIn refuses."""
+    # sorted() is stable, so within each group the order of the searches stays
+    queue = sorted(rows, key=lambda j: not RELEVANT_TITLE.search(j["title"]))
+    read = 0
+    for i, row in enumerate(queue[:cfg.get("linkedin_max_pages", 20)]):
+        if paused(cfg, "web"):  # job pages only have this route
+            break
+        if i == 0:  # a break between the searches and the job pages
+            wait = cfg.get("linkedin_pages_wait_min", 10) * 60 - (time.monotonic() - _last_request)
+            if wait > 0:
+                logger.info(f"[linkedin] waiting {wait:.0f}s before reading job pages")
+                time.sleep(wait)
+        else:
+            time.sleep(cfg.get("linkedin_page_gap_s", 15))
+        try:
+            r = _get(cfg, row["job_url"])
+        except requests.RequestException as e:
+            logger.warning(f"[linkedin] job page failed: {e}")
+            continue
+        if r is None:
+            break
+        description = parse_description(r.text) if r.ok else ""
+        if description:
+            read += 1
+            yield {**row, "description": description}
+    logger.info(f"[linkedin] read {read} of {len(rows)} job pages")

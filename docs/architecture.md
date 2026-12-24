@@ -26,15 +26,16 @@ Three parts share one Postgres database:
    5. drop `full_time` / `other` categories, `mid` / `senior` seniority, non-technical (`other`) fields and mandatory-only internships
    6. **save** right away to Postgres and to `output/*.csv`, so a crash or network outage never loses
       finished searches; rejected jobs go to `rejected_jobs`, and counts per term to `term_stats`
-4. **Retry LinkedIn**: terms it blocked with a 429 are searched once more after a cooldown
-   (`linkedin_retry_wait_s`). During the run a 429 pauses only LinkedIn (`linkedin_pause_s`), job pages
-   of known jobs aren't requested, and jobs whose page was blocked wait for the retry or the next run.
+4. **Add LinkedIn descriptions**: LinkedIn jobs are classified by title and company and saved without a
+   description. At the end up to `linkedin_max_pages` of them, data/AI/software titles first, get it from
+   their page and are classified again.
 
 ### Sources
 
 | Source | How | Notes |
 |---|---|---|
-| LinkedIn, Indeed, Glassdoor | [JobSpy](https://github.com/speedyapply/JobSpy) | Glassdoor/LinkedIn sometimes rate-limit (429) |
+| Indeed, Glassdoor | [JobSpy](https://github.com/speedyapply/JobSpy) | Glassdoor sometimes rate-limits (429) |
+| LinkedIn | no login, two routes: the public search page (one request per term, up to 60 jobs) and [JobSpy](https://github.com/speedyapply/JobSpy); then a few public job pages | student titles only, 20 s between searches. A refusal (429) rests that route for `linkedin_pause_min` and the other takes over; two refusals end a route for the run |
 | Google Jobs | JobSpy | currently returns nothing; kept, failures are skipped |
 | Arbeitsagentur | documented public Jobsuche API (`/pc/v6/jobs`, details via `/pc/v4/jobdetails`) | own 7-day window + 20 broad German extra searches |
 | Arbeitnow | public JSON API | ignores search terms, so it's read once per run and filtered to student titles |
@@ -55,7 +56,7 @@ Three parts share one Postgres database:
 | Max Planck Society | official RSS feed | newest ~30 positions, student titles only |
 
 Not included: Helmholtz (`robots.txt` disallows search URLs), DLR (no usable listing found), Absolventa (search couldn't be filtered from a script), Stellenwerk (few IT roles, no structured data), Jobvector and DFKI (Cloudflare challenge), get-in-it.de (filters only client-side, few
-student roles), JobTeaser university portals (login required). Blocks are never worked around.
+student roles), JobTeaser university portals (login required). Bot checks and logins are never worked around.
 
 Code: `scraper/sources/` has one module per kind of source (see its `__init__.py`); every source returns
 the same columns (`common.job()`). `scraper/scrape.py` decides which sources run for a search.
