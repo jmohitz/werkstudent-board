@@ -2,20 +2,21 @@
 location: "Germany"
 country_indeed: "germany"
 
-# JobSpy sites. indeed + linkedin are the most reliable for Germany.
-# You can also try "glassdoor" and "google" (google uses google_search_term internally).
-sites: ["indeed", "glassdoor"]   # LinkedIn off since Dec 7: it kept answering 429 and added ~5% of jobs. Add "linkedin" back to turn it on
+# JobSpy sites
+sites: ["indeed", "glassdoor"]
 
 hours_old: 26              # a bit more than 24h so a late run doesn't miss anything
-linkedin_hours_old: 72     # LinkedIn only: longer, so postings missed while it was blocking (429) are picked up later
+linkedin_hours_old: 72     # LinkedIn only: longer, so jobs a run missed or left unread are picked up later
 results_per_search: 40     # per search term per site
-linkedin_fetch_description: true   # slower, but gives the LLM much better input
-linkedin_details_after_scan: true  # read job pages after all searches, only for jobs no other source had
-linkedin_detail_max_pauses: 3      # then stop reading pages; the next run finds the rest again
+linkedin_max_pages: 20     # LinkedIn job pages (descriptions) read per run, after all searches; other jobs stay without one
+linkedin_page_gap_s: 15    # seconds between them
+linkedin_pages_wait_min: 10  # at least this long between the last LinkedIn search and the first job page
+linkedin_pause_min: 30     # after a refusal (429), LinkedIn is left alone this long
+linkedin_max_refusals: 2   # after this many, it is skipped for the rest of the run
 # Extra boards: arbeitnow, jooble (APIs; jooble needs JOOBLE_API_KEY); stepstone / xing / jobware / fraunhofer (research)
-# are best-effort HTML scraping.
+# are best-effort HTML scraping. linkedin: public pages, no login.
 # jobvector.de is behind a Cloudflare challenge, dfki.de too (Cloudflare); are not supported.
-extra_sites: ["arbeitnow", "jooble", "stepstone", "xing", "jobware", "fraunhofer",
+extra_sites: ["arbeitnow", "jooble", "linkedin", "stepstone", "xing", "jobware", "fraunhofer",
               "germantechjobs", "wearedevelopers", "maxplanck", "workingstudentjobs",
               "meinpraktikum", "praktikumsinfo", "stellenwerk"]  # efinancialcareers: 2 jobs in 2 runs (Nov 2026), off
 # Read once per run. adzuna (not in extra_sites yet): needs ADZUNA_APP_ID and ADZUNA_APP_KEY; the free key has only
@@ -76,42 +77,9 @@ arbeitsagentur:            # Bundesagentur fuer Arbeit Jobsuche API
 # at least this many seconds between two searches on the same site
 sleep_between_searches: 6  # default gap per site
 site_gap_s:
-  jobspy: 10               # LinkedIn/Indeed/Glassdoor rate-limit the most
+  jobspy: 10               # Indeed/Glassdoor rate-limit the most
   google: 10
-  linkedin: 10
-# LinkedIn rate limit: a 429 pauses LinkedIn only, and the terms affected are retried at the end of the run
-# LinkedIn only: its limit counts recent requests, so it searches just these terms (the ones that found the most
-# jobs for the profile, Nov 2026). The other sites still search every term.
-linkedin_searches:
-  - "Werkstudent Data"
-  - "Werkstudent Machine Learning"
-  - "Werkstudent Data Engineering"
-  - "Werkstudent LLM"
-  - "Werkstudent NLP"
-  - "Werkstudent Backend Python"
-  - "Werkstudent Cloud"
-  - "Werkstudent Data Analytics"
-  - "Werkstudent Softwareentwicklung"
-  - "Working Student Data Science"
-  - "Working Student AI"
-  - "Working Student Machine Learning"
-  - "Internship Data Engineer"
-  - "Internship Data Analyst"
-  - "Internship Machine Learning"
-  - "Internship Software Engineer"
-  - "Internship Cybersecurity"
-  - "Praktikum Machine Learning"
-  - "Praktikum Software Engineer"
-  - "Praktikum Computer Vision"
-  - "Praktikum Künstliche Intelligenz"
-  - "Praktikum Softwareentwicklung"
-  - "Praktikum Generative AI"
-  - "Praxissemester Informatik"
-  - "Master thesis AI"
-  - "Master thesis Data Science"
-linkedin_pause_s: 300
-linkedin_retry_wait_s: 1200
-linkedin_detail_gap_s: 1.5   # between job pages; pages of known jobs aren't requested at all
+  linkedin: 20
 
 # Startup career pages, read once per run from their applicant-tracking system's public feed.
 # Only student-looking titles (Werkstudent, intern, thesis...) in Germany/remote are kept.

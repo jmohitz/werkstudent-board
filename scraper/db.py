@@ -114,6 +114,27 @@ def save_jobs(df: pd.DataFrame) -> int:
             cur.executemany(sql, rows)
             return max(cur.rowcount, 0)
 
+
+def update_job(df: pd.DataFrame):
+    """Overwrite the labels and description of a saved job. Its embedding is made again from the new text."""
+    row = df.iloc[0]
+    cols = [c for c in ("category", "field", "german_required", "seniority", "work_mode", "city", "stack",
+                        "hours_per_week", "summary", "description", "classified_by") if c in df.columns]
+    values = [CONVERTERS.get(c, _clean)(row[c]) for c in cols]
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute(f"UPDATE jobs SET {', '.join(f'{c} = %s' for c in cols)} WHERE job_url = %s",
+                     (*values, row["job_url"]))
+        conn.execute("DELETE FROM job_embeddings e USING jobs j WHERE j.id = e.job_id AND j.job_url = %s",
+                     (row["job_url"],))
+
+
+def delete_job(job_url: str):
+    """Take a job off the board, unless you track it in `applications`."""
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute("""DELETE FROM jobs j WHERE job_url = %s
+                        AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.job_id = j.id)""", (job_url,))
+
+
 def load_seen() -> pd.DataFrame:
     """job_url, title, company of every job already in the database, kept or rejected."""
     with psycopg.connect(DATABASE_URL) as conn:

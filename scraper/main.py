@@ -1,7 +1,6 @@
 """Daily pipeline: expire old jobs, then for each search term:
 scrape -> skip already-seen -> title rules -> classify -> filter -> save (Postgres + CSV backup).
-With `linkedin_details_after_scan`, LinkedIn job pages are read after all searches, and only for jobs
-no other source had.
+LinkedIn jobs are saved without a description; at the end some get it from their job page.
 
 Outputs (in output_dir, a backup of what goes to the database):
   jobs_YYYY-MM-DD.csv  today's new, categorised jobs
@@ -12,7 +11,6 @@ import logging
 import re
 import time
 from datetime import date
-from itertools import groupby
 from pathlib import Path
 
 import pandas as pd
@@ -45,7 +43,7 @@ def parse_args():
                         help="only run search terms containing TEXT (case-insensitive), e.g. --only thesis")
     parser.add_argument("--sources", metavar="LIST",
                         help="only these sources, comma-separated, e.g. --sources stepstone,xing "
-                             "(names: jobspy, google, arbeitsagentur, extra_sites entries, company_boards, "
+                             "(names: jobspy, google, arbeitsagentur, linkedin, extra_sites entries, company_boards, "
                              "berlinstartupjobs)")
     parser.add_argument("--no-linkedin", action="store_true",
                         help="leave LinkedIn out, e.g. for an extra run on a day the scheduled run already searched it")
@@ -57,7 +55,7 @@ def load_config(args) -> dict:
     if args.hours_old:
         cfg["hours_old"] = args.hours_old
     if args.no_linkedin:
-        cfg["sites"] = [s for s in cfg.get("sites", []) if s != "linkedin"]
+        cfg["extra_sites"] = [s for s in cfg.get("extra_sites", []) if s != "linkedin"]
     return cfg
 
 
@@ -96,8 +94,7 @@ class Run:
         self.clf = Classifier(cfg)
         self.reject = [re.compile(p, re.I) for p in cfg.get("reject_title_patterns", [])]
         self.total = 0
-        self.pages_later = bool(cfg.get("linkedin_fetch_description") and cfg.get("linkedin_details_after_scan"))
-        self.linkedin_waiting: dict[str, dict] = {}  # title|company -> LinkedIn job whose page isn't read yet
+        self.linkedin_saved: list[dict] = []  # LinkedIn jobs saved in this run, without a description
         self._load_known_jobs()
 
     # ---------- known jobs ----------
@@ -175,7 +172,9 @@ class Run:
                         f"{df.loc[dropped, 'category'].value_counts().to_dict()})")
             # a keyword-fallback guess isn't reliable enough to rule a job out for weeks
             try_or_warn("save rejected jobs", db.save_rejected, df[dropped & (df["classified_by"] != "keyword")], "classified")
-        df = df[~dropped].reindex(columns=COLUMNS)
+        df = df[~dropped].reindex(columns=[*COLUMNS, "internship_type"])
+        self.linkedin_saved += df[df["site"] == "linkedin"].to_dict("records")
+        df = df[COLUMNS]
         self._save(term, df)
         return len(df)
 
@@ -191,15 +190,6 @@ class Run:
         logger.info(f"saved {len(df)} jobs from '{term}' (run total {self.total})")
 
     # ---------- searches ----------
-    def _set_aside_linkedin(self, df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
-        """LinkedIn jobs wait for their page until the end. Done before dedupe, so another source's
-        copy (which has a description) wins. Returns the other jobs and how many LinkedIn jobs were added."""
-        waiting = (df["site"] == "linkedin") & ~self.rejected_title(df["title"])
-        before = len(self.linkedin_waiting)
-        for key, row in zip(job_key(df[waiting]), df[waiting].to_dict("records")):
-            self.linkedin_waiting.setdefault(key, row)
-        return df[~waiting], len(self.linkedin_waiting) - before
-
     def search(self, bucket: str, term: str, only: list[str] | None):
         """Scrape one term and process what's new."""
         logger.info(f"Searching: {bucket:16s} | term: {term}")
@@ -213,12 +203,11 @@ class Run:
                 return
             scraped = len(df)
             df = self._only_new(df)
-            if self.pages_later and not df.empty:
-                df, new = self._set_aside_linkedin(df)
-            df = dedupe(df)
-            new += len(df)
+            # LinkedIn has no description, so another source's copy of the same job wins
+            df = dedupe(df.sort_values("site", key=lambda s: s == "linkedin", kind="stable"))
+            new = len(df)
             if df.empty:
-                logger.info(f"{new} LinkedIn jobs wait for their page" if new else "nothing new for this term")
+                logger.info("nothing new for this term")
                 return
             kept = self.process(term, df)
         except Exception as e:
@@ -228,38 +217,25 @@ class Run:
                 try_or_warn("mark career-page jobs as still listed", db.mark_listed, careers.listed_urls)
             try_or_warn("save term stats", db.save_term_stats, term, scraped, new, kept)
 
-    def retry_linkedin(self):
-        """Terms LinkedIn blocked get one more try after a cooldown. Another 429 ends it: the next run
-        searches every term again anyway."""
-        retry = list(linkedin.guard.retry)
-        if not retry:
-            return
-        wait = self.cfg.get("linkedin_retry_wait_s", 1200)
-        logger.info(f"LinkedIn blocked {len(retry)} terms; retrying them in {wait}s")
-        time.sleep(wait)
-        linkedin.guard.paused_until = 0.0
-        trips = linkedin.guard.trips
-        for i, term in enumerate(retry):
-            self.search("linkedin_retry", term, ["linkedin"])
-            if linkedin.guard.trips > trips:
-                logger.warning(f"LinkedIn still rate-limited; {len(retry) - i - 1} retries left for the next run")
-                return
-
-    def read_linkedin_pages(self):
-        """Job pages last, so they can't use up LinkedIn's limit before the searches are done."""
-        rows = [r for key, r in self.linkedin_waiting.items()
-                if key not in self.seen_keys and r["job_url"] not in self.seen_urls]
-        if not rows:
-            return
-        logger.info(f"LinkedIn: reading {len(rows)} job pages ({len(self.linkedin_waiting) - len(rows)} more "
-                    f"jobs came from another source)")
-        for term, group in groupby(linkedin.pages(self.cfg, rows), key=lambda r: r["search_term"]):
-            kept = 0
+    def add_linkedin_descriptions(self):
+        """LinkedIn job pages last, so they can't use up its limit before the searches are done. With the
+        description a job is classified again, and leaves the board if it turns out not to fit."""
+        for row in linkedin.with_descriptions(self.cfg, self.linkedin_saved):
             try:
-                kept = self.process(term, pd.DataFrame(list(group)))
+                label = self.clf.classify_many([(row["title"], row["company"], row["location"], row["description"])])[0]
+                if label["classified_by"] == "keyword":  # no model available: keep the labels it has
+                    label = {}
+                df = pd.DataFrame([{**row, **label}])
+                reasons = [k for k, v in self._drop_reasons(df).items() if v.any()]
+                if reasons:
+                    logger.info(f"removed '{row['title']}' after reading its page ({', '.join(reasons)})")
+                    db.delete_job(row["job_url"])
+                    db.save_rejected(df, "classified")
+                    self.total -= 1
+                else:
+                    db.update_job(df)
             except Exception as e:
-                logger.error(f"LinkedIn jobs of '{term}' failed, continuing: {e}")
-            try_or_warn("save term stats", db.save_term_stats, term, 0, 0, kept)
+                logger.error(f"LinkedIn description of '{row['title']}' not saved, continuing: {e}")
 
 
 def main():
@@ -285,8 +261,7 @@ def main():
     logger.info(f"{len(searches)} search terms")
     for bucket, term, only in searches:
         run.search(bucket, term, only)
-    run.retry_linkedin()
-    run.read_linkedin_pages()
+    run.add_linkedin_descriptions()
     logger.info(f"Pipeline finished: {run.total} new jobs -> {run.today_path}")
 
 
