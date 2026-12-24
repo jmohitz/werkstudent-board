@@ -20,16 +20,16 @@ Changing `EMBED_MODEL` makes old vectors incomparable: clear `job_embeddings` an
 | Key | Meaning |
 |---|---|
 | `location`, `country_indeed` | JobSpy location settings (Germany) |
-| `sites` | JobSpy boards: `indeed`, `glassdoor` |
+| `sites` | JobSpy boards: `indeed`, `linkedin`, `glassdoor` |
 | `hours_old` | only postings from the last N hours (26 = daily run with some slack). `main.py --hours-old` overrides it for one run |
-| `linkedin_hours_old` | LinkedIn only: look back this many hours instead (72), so jobs a run missed or left unread are picked up by a later one. Never shorter than `hours_old` |
-| `linkedin_searches` | optional, not set: a list of terms, to search only these on LinkedIn (fewer requests). Without it LinkedIn searches every term |
+| `linkedin_hours_old` | LinkedIn only: look back this many hours instead (72), so postings missed while LinkedIn was rate-limiting are picked up by a later run. Never shorter than `hours_old` |
+| `linkedin_searches` | LinkedIn only: search just these terms (26 of the 110); every other site still searches all of them. Leave it out to search every term on LinkedIn |
 | `results_per_search` | results per term per JobSpy site |
-| `linkedin_max_pages` | LinkedIn job pages read for their description per run (20), after all searches; the other LinkedIn jobs stay without one |
-| `linkedin_page_gap_s`, `linkedin_pages_wait_min` | seconds between two job pages (15); minutes between the last search and the first job page (10) |
-| `linkedin_pause_min`, `linkedin_max_refusals` | after a refusal (429), leave LinkedIn alone this long; after this many, skip it for the run (30, 2) |
+| `linkedin_fetch_description` | fetch full LinkedIn descriptions (slower, much better classification) |
+| `linkedin_details_after_scan` | read LinkedIn job pages after all searches instead of during them, and only for new jobs no other source had, so pages don't use up the rate limit before the searches are done |
+| `linkedin_detail_max_pauses` | stop reading job pages after more than this many rate-limit pauses (3); the next run finds those jobs again |
 | `jooble_max_requests` | Jooble API calls per run (20); the free key has 500 in total |
-| `extra_sites` | `arbeitnow`, `jooble` (needs `JOOBLE_API_KEY`), `stepstone`, `xing`, `jobware`, `fraunhofer`, `linkedin` and others |
+| `extra_sites` | `arbeitnow`, `jooble` (needs `JOOBLE_API_KEY`), `stepstone`, `xing`, `jobware`, `fraunhofer` |
 | `html_board_max_jobs` | new postings fetched per term per HTML board (35); known postings are skipped before fetching |
 | `stepstone_max_pages` | StepStone reads the next page only while a page is full and mostly new (1) |
 | `stepstone_pause_min`, `stepstone_max_checks` | after StepStone's bot check, wait this long before asking again; after this many checks, skip it for the run (30, 3) |

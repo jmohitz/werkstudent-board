@@ -14,10 +14,11 @@ SCRAPER = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRAPER))
 
 import main  # noqa: E402
-from scrape import _sources_for  # noqa: E402
-from sources import careers, linkedin  # noqa: E402
+from sources import careers, jobspy_sites, linkedin  # noqa: E402
 
 import db  # noqa: E402
+
+LI_LOG = logging.getLogger("JobSpy:LinkedIn")
 
 
 class FakeClassifier:
@@ -34,19 +35,18 @@ class FakeClassifier:
 @pytest.fixture
 def cfg():
     c = yaml.safe_load((SCRAPER / "config.yaml").read_text(encoding="utf-8"))
-    c.update(linkedin_page_gap_s=0, linkedin_pages_wait_min=0, reject_title_patterns=["senior"], site_gap_s={"linkedin": 0})
+    c.update(linkedin_pause_s=0.2, linkedin_detail_gap_s=0, linkedin_retry_wait_s=0,
+             reject_title_patterns=["senior"], site_gap_s={"linkedin": 0})
     return c
 
 
 @pytest.fixture
 def pipeline(monkeypatch, tmp_path):
     """Fakes for the database and classifier; returns what the pipeline saved and rejected."""
-    out = {"saved": [], "rejected": [], "stats": [], "marked": [], "updated": {}, "deleted": []}
+    out = {"saved": [], "rejected": [], "stats": [], "marked": []}
     monkeypatch.setattr(db, "save_jobs", lambda df: out["saved"].extend(df.to_dict("records")))
     monkeypatch.setattr(db, "save_term_stats", lambda *a: out["stats"].append(a))
     monkeypatch.setattr(db, "save_rejected", lambda df, why: out["rejected"].extend((t, why) for t in df["title"]))
-    monkeypatch.setattr(db, "update_job", lambda df: out["updated"].update(zip(df["title"], df["description"])))
-    monkeypatch.setattr(db, "delete_job", out["deleted"].append)
     monkeypatch.setattr(db, "mark_listed", lambda urls: out["marked"].append(set(urls)))
     monkeypatch.setattr(db, "delete_expired", lambda days: 0)
     monkeypatch.setattr(db, "prune_rejected", lambda: None)
@@ -54,8 +54,8 @@ def pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "Classifier", FakeClassifier)
     monkeypatch.setattr(main, "BASE", tmp_path)
     monkeypatch.setattr(sys, "argv", ["main.py"])
-    monkeypatch.setattr(linkedin, "_refusals", 0)
-    monkeypatch.setattr(linkedin, "_paused_until", 0.0)
+    linkedin.guard.retry.clear()
+    linkedin.guard.paused_until = 0.0
     careers.listed_urls.clear()
     return out
 
@@ -73,12 +73,12 @@ def row(site, n, title, desc=None, term="A"):
     return dict(site=site, job_url=url, title=title, company="C", location="Berlin", description=desc, search_term=term)
 
 
-# ---------- LinkedIn: saved right away, some descriptions added after all searches ----------
+# ---------- LinkedIn: job pages read after all searches ----------
 SEARCH_RESULTS = {
     "A": [row("linkedin", 1, "Only LinkedIn"), row("linkedin", 2, "Both sites"),
           row("indeed", 20, "Both sites", "indeed text"), row("linkedin", 3, "Senior Dev"),
-          row("linkedin", 4, "Page is gone"), row("linkedin", 5, "Pflichtpraktikum Data")],
-    "B": [row("linkedin", 1, "Only LinkedIn", term="B"), row("indeed", 21, "Elsewhere", "text", "B"),
+          row("linkedin", 4, "Refused page"), row("linkedin", 5, "Later elsewhere")],
+    "B": [row("linkedin", 1, "Only LinkedIn", term="B"), row("indeed", 21, "Later elsewhere", "text", "B"),
           row("linkedin", 6, "Second term", term="B")],
 }
 
@@ -87,100 +87,61 @@ SEARCH_RESULTS = {
 def two_searches(monkeypatch):
     monkeypatch.setattr(main, "scrape_term", lambda cfg, bucket, term, **kw: pd.DataFrame(SEARCH_RESULTS[term]))
     monkeypatch.setattr(main, "iter_searches", lambda cfg: [("b", "A", None), ("b", "B", None)])
-    return fake_linkedin(monkeypatch, {"4": 404})
-
-
-class Response:
-    def __init__(self, url, status=200, body=""):
-        self.url, self.status_code, self.text, self.ok, self.encoding = url, status, body, status < 400, "utf-8"
-
-    def raise_for_status(self):
-        assert self.ok
-
-
-def fake_linkedin(monkeypatch, statuses):
-    """Job pages answer 200 unless `statuses` says otherwise; returns the ids requested."""
     requested = []
 
-    def get(url, **kwargs):
-        job_id = url.rsplit("/", 1)[-1]
+    def fake_page(self, job_id):
         requested.append(job_id)
-        return Response(url, statuses.get(job_id, 200),
-                        f'<div class="show-more-less-html__markup x"><p>page</p> {job_id}</div>')
+        if job_id == "4":
+            LI_LOG.warning(f"LinkedIn response status code 429 for job {job_id}")
+            return {}
+        return {"description": f"page {job_id}"}
 
-    monkeypatch.setattr(linkedin.requests, "get", get)
+    monkeypatch.setattr(linkedin, "_jobspy_fetch_details", fake_page)
     return requested
 
 
-def test_linkedin_jobs_are_saved_at_once_and_described_later(cfg, pipeline, two_searches, tmp_path):
+def test_linkedin_pages_are_read_last_and_only_when_needed(cfg, pipeline, two_searches, tmp_path):
+    cfg["linkedin_details_after_scan"] = True
     run_main(cfg, tmp_path)
-    saved = {r["title"]: None if pd.isna(r["description"]) else r["description"] for r in pipeline["saved"]}
-    # the copy with a description wins within a search; title rules apply
-    assert saved == {"Both sites": "indeed text", "Elsewhere": "text",
-                     "Only LinkedIn": None, "Page is gone": None, "Second term": None}
-    assert two_searches == ["1", "4", "6"]  # job pages of saved LinkedIn jobs only
-    assert pipeline["updated"] == {"Only LinkedIn": "page 1", "Second term": "page 6"}
-    assert pipeline["rejected"] == [("Senior Dev", "title"), ("Pflichtpraktikum Data", "classified")]
-    assert pipeline["deleted"] == []
+    saved = {r["title"]: r["description"] for r in pipeline["saved"]}
+    # another source's copy wins; a refused page is left for a later run; title rules apply first
+    assert saved == {"Both sites": "indeed text", "Later elsewhere": "text",
+                     "Only LinkedIn": "page 1", "Second term": "page 6"}
+    assert two_searches == ["1", "4", "6"]
+    assert pipeline["rejected"] == [("Senior Dev", "title")]
+    assert not linkedin.guard.retry  # reading pages never schedules a search retry
 
 
-def test_linkedin_job_leaves_the_board_if_its_page_shows_it_does_not_fit(cfg, monkeypatch, pipeline, two_searches, tmp_path):
-    def classify_many(self, rows):
-        return [dict(category="full_time" if r[3] == "page 1" else "working_student", seniority="entry",
-                     field="data_engineering", classified_by="test", internship_type="not_internship") for r in rows]
-
-    monkeypatch.setattr(FakeClassifier, "classify_many", classify_many)
+def test_linkedin_rows_processed_during_search_when_flag_off(cfg, pipeline, two_searches, tmp_path):
+    cfg["linkedin_details_after_scan"] = False
     run_main(cfg, tmp_path)
-    assert pipeline["deleted"] == ["https://www.linkedin.com/jobs/view/1"]
-    assert list(pipeline["updated"]) == ["Second term"]
+    assert len(pipeline["saved"]) == 5 and two_searches == []
 
 
-def test_linkedin_pages_stop_when_it_refuses(cfg, monkeypatch, pipeline):
-    requested = fake_linkedin(monkeypatch, {"102": 429})
-    rows = [row("linkedin", 99, "Werkstudent Einkauf")] + [row("linkedin", n, "Werkstudent Data") for n in range(100, 104)]
-    out = {r["job_url"].rsplit("/", 1)[-1]: r["description"] for r in linkedin.with_descriptions(cfg, rows)}
-    # relevant titles first, nothing is sent after the refusal
-    assert requested == ["100", "101", "102"]
-    assert out == {"100": "page 100", "101": "page 101"}
-    assert linkedin.search(cfg, "Werkstudent Data").empty and len(requested) == 3
+def test_pages_stop_after_too_many_pauses(cfg, monkeypatch):
+    requested = []
+
+    def refuse(self, job_id):
+        requested.append(job_id)
+        LI_LOG.warning(f"LinkedIn response status code 429 for job {job_id}")
+        return {}
+
+    monkeypatch.setattr(linkedin, "_jobspy_fetch_details", refuse)
+    linkedin.guard.paused_until = 0.0
+    out = list(linkedin.pages(cfg, [row("linkedin", n, "t") for n in range(100, 140)]))
+    # 3 refusals per pause, (max_pauses + 1) pauses
+    assert out == [] and len(requested) == 3 * (cfg.get("linkedin_detail_max_pauses", 3) + 1)
 
 
-def test_linkedin_is_asked_again_once_after_the_pause(cfg, monkeypatch, pipeline):
-    requested = fake_linkedin(monkeypatch, {"search": 429})
-    for _ in range(4):
-        linkedin.search(cfg, "Werkstudent Data")
-        monkeypatch.setattr(linkedin, "_paused_until", 0.0)  # the pause is over
-    assert len(requested) == cfg["linkedin_max_refusals"] == 2
-
-
-def test_linkedin_page_limit(cfg, monkeypatch, pipeline):
-    requested = fake_linkedin(monkeypatch, {})
-    cfg["linkedin_max_pages"] = 2
-    out = list(linkedin.with_descriptions(cfg, [row("linkedin", n, "t") for n in range(5)]))
-    assert requested == ["0", "1"] and len(out) == 2
-
-
-def test_linkedin_search_page(cfg, monkeypatch, pipeline):
-    def card(n, title):
-        return (f'<div class="base-search-card" data-entity-urn="urn:li:jobPosting:{n}" data-x="1"><h3 class="base-search-card__title">'
-                f'\n {title} </h3><h4 class="base-search-card__subtitle"><a href="#"> A &amp; B </a></h4>'
-                f'<span class="job-search-card__location"> Köln </span><time class="t" datetime="2026-12-23">x</time></div>')
-
-    page = card(1, "Werkstudent:in Data") + card(2, "Key Account Manager") + card(3, "Praktikum KI")
-    monkeypatch.setattr(linkedin.requests, "get", lambda url, **kw: Response(url, body=page))
-    df = linkedin.search(cfg, "Werkstudent Data", {"https://www.linkedin.com/jobs/view/3"})
-    assert df.drop(columns=["job_url_direct", "description"]).to_dict("records") == [
-        {"title": "Werkstudent:in Data", "company": "A & B", "location": "Köln", "site": "linkedin",
-         "date_posted": "2026-12-23", "job_url": "https://www.linkedin.com/jobs/view/1"}]
-
-
-def test_linkedin_runs_only_when_asked_and_only_for_its_terms(cfg):
-    cfg.update(linkedin_searches=["A"], extra_sites=[])
-    assert "linkedin" not in _sources_for(cfg, "A", None, set())
-    assert list(_sources_for(cfg, "A", ["linkedin"], set())) == ["linkedin"]
-    assert not _sources_for(cfg, "B", ["linkedin"], set())
-    cfg["extra_sites"] = ["linkedin"]
-    assert "linkedin" in _sources_for(cfg, "A", None, set()) and "linkedin" not in _sources_for(cfg, "B", None, set())
+@pytest.mark.parametrize("after_scan, pages_during_search", [(True, False), (False, True)])
+def test_search_asks_for_pages_only_when_not_read_later(cfg, monkeypatch, after_scan, pages_during_search):
+    calls = []
+    monkeypatch.setattr(jobspy_sites, "scrape_jobs",
+                        lambda **kw: calls.append(kw["linkedin_fetch_description"]) or pd.DataFrame())
+    cfg.update(linkedin_details_after_scan=after_scan, linkedin_fetch_description=True)
+    linkedin.guard.paused_until = 0.0
+    jobspy_sites.search(cfg, cfg["linkedin_searches"][0], ["linkedin"])
+    assert calls == [pages_during_search]
 
 
 # ---------- company career pages ----------

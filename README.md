@@ -29,9 +29,9 @@ LLM describe every posting, keeps only the student roles in tech, and lets you r
 
 ## Features
 
-- **Many sources, one list.** About 140 searches a day across LinkedIn, Indeed, Glassdoor, StepStone, XING, Jobware,
+- **Many sources, one list.** About 140 searches a day across Indeed, Glassdoor, StepStone, XING, Jobware,
   the Arbeitsagentur, meinpraktikum.de, praktikum.info, stellenwerk.de, workingstudentjobs.de, Arbeitnow,
-  GermanTechJobs, WeAreDevelopers, Jooble, Fraunhofer and Max Planck, plus 90+ company
+  GermanTechJobs, WeAreDevelopers, Jooble, Fraunhofer and Max Planck (LinkedIn optional), plus 90+ company
   career pages (Greenhouse, Ashby, Lever, Personio, SmartRecruiters, Workday, SAP SuccessFactors).
 - **Only what fits.** Gemini (with local Ollama as fallback) labels each posting with its job type, field,
   seniority, German requirement, work mode, hours and tech stack. Full-time, senior, non-technical and
@@ -168,7 +168,7 @@ checks and how to add a source, and [CHANGELOG.md](CHANGELOG.md) for what change
 
 ## Acknowledgements
 
-- [JobSpy](https://github.com/speedyapply/JobSpy) for the Indeed and Glassdoor scrapers
+- [JobSpy](https://github.com/speedyapply/JobSpy) for the LinkedIn, Indeed and Glassdoor scrapers
 - [bundesAPI/jobsuche-api](https://github.com/bundesAPI/jobsuche-api) for documenting the Arbeitsagentur API
 - [workingstudentjobs.de](https://www.workingstudentjobs.de/developers), [Arbeitnow](https://www.arbeitnow.com/api/job-board-api) and the other boards with public APIs and feeds
 

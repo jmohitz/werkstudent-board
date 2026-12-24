@@ -9,7 +9,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
-from sources import boards, careers, feeds, jobspy_sites, linkedin
+from sources import boards, careers, feeds, jobspy_sites
 
 logger = logging.getLogger("scrape")
 
@@ -57,7 +57,7 @@ def _sources_for(cfg: dict, term: str, only: list[str] | None, skip_urls) -> dic
     """name -> function() for one search."""
     sources = {}
     if cfg.get("sites"):
-        sources["jobspy"] = lambda: jobspy_sites.search(cfg, term, cfg["sites"])
+        sources["jobspy"] = lambda: jobspy_sites.search(cfg, term, cfg["sites"], skip_urls)
     if cfg.get("google", True):
         sources["google"] = lambda: jobspy_sites.google(cfg, term)
     if cfg.get("arbeitsagentur", {}).get("enabled", False):
@@ -65,15 +65,15 @@ def _sources_for(cfg: dict, term: str, only: list[str] | None, skip_urls) -> dic
     for name in cfg.get("extra_sites", []):
         if name in boards.PER_TERM:
             sources[name] = lambda fn=boards.PER_TERM[name]: fn(cfg, term, skip_urls)
-        elif name != "linkedin" and name not in ONCE_PER_RUN:
+        elif name not in ONCE_PER_RUN:
             logger.warning(f"unknown extra site '{name}'")
-    # LinkedIn only searches linkedin_searches (if set); other terms get no request and no wait
-    if "linkedin" in (only or cfg.get("extra_sites", [])) and term in cfg.get("linkedin_searches", [term]):
-        sources["linkedin"] = lambda: linkedin.search(cfg, term, skip_urls)
     if not only:
         return sources
 
     sources = {k: v for k, v in sources.items() if k in only}
+    # the end-of-run retry, or --sources linkedin; terms LinkedIn doesn't search get no request or wait
+    if "linkedin" in only and (not cfg.get("linkedin_searches") or term in cfg["linkedin_searches"]):
+        sources["linkedin"] = lambda: jobspy_sites.search(cfg, term, ["linkedin"], skip_urls)
     for name, (_, _, fn) in ONCE_PER_RUN.items():
         if name in only:
             sources[name] = lambda fn=fn: fn(cfg, skip_urls)

@@ -333,7 +333,7 @@ function renderJob(j) {
 
     <details class="d-section" ${j.description ? "" : "open"}>
       <summary><h3>Job description</h3></summary>
-      <div class="d-desc">${j.description ? esc(j.description) : '<span class="dim">No description for this job. Open the posting to read it.</span>'}</div>
+      <div class="d-desc">${j.description ? esc(j.description) : '<span class="dim">No description stored for this job (older entry). Open the posting to read it.</span>'}</div>
     </details>`;
 }
 
